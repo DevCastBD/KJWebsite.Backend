@@ -99,11 +99,23 @@ public sealed class ContentPersistenceTests : IDisposable
         (await SendAdmin(HttpMethod.Put, $"{AdminProjects}/{slug}", new { slug, status = "active", translations = new[] { new { lang = "en", title = "Zombie" } } }))
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-        // The slug stays reserved: creating it again restores the same item rather than a duplicate.
-        (await SendAdmin(HttpMethod.Post, AdminProjects, new { slug, status = "active", translations = new[] { new { lang = "en", title = "Back again" } } }))
-            .StatusCode.Should().Be(HttpStatusCode.Created);
-        using var restored = await GetAsync($"/api/v1/content/projects/{slug}");
-        restored.RootElement.GetProperty("title").GetString().Should().Be("Back again");
+        // The slug stays reserved: creating it again is refused (it neither revives the item nor replaces its content).
+        using (var again = await SendAdmin(HttpMethod.Post, AdminProjects, new { slug, status = "active", translations = new[] { new { lang = "en", title = "Back again" } } }))
+        {
+            again.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            var problem = JsonDocument.Parse(await again.Content.ReadAsStringAsync()).RootElement;
+            problem.GetProperty("error").GetProperty("code").GetString().Should().Be("SLUG_TAKEN");
+            problem.GetProperty("detail").GetString().Should().Contain(slug).And.Contain("trash");
+        }
+
+        (await _client.GetAsync($"/api/v1/content/projects/{slug}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await SendAdmin(HttpMethod.Get, $"{AdminProjects}/{slug}", null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // Restoring from the trash brings the original content back, as a draft.
+        (await SendAdmin(HttpMethod.Post, $"/api/v1/admin/content/items/project/{slug}/restore", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        using var restored = await GetAdmin($"{AdminProjects}/{slug}");
+        restored.RootElement.GetProperty("status").GetString().Should().Be("draft");
+        restored.RootElement.GetProperty("translations")[0].GetProperty("title").GetString().Should().Be("Renamed", "the content before the delete, not the refused create");
     }
 
     [Fact]
@@ -157,6 +169,8 @@ public sealed class ContentPersistenceTests : IDisposable
         (await SendAdmin(HttpMethod.Post, AdminNews, new { slug = "shared", status = "published", translations = new[] { new { lang = "en", title = "N" } } })).StatusCode.Should().Be(HttpStatusCode.Created);
 
         using var again = await SendAdmin(HttpMethod.Post, AdminProjects, new { slug = "shared", status = "active", translations = new[] { new { lang = "en", title = "P2" } } });
+        again.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        JsonDocument.Parse(await again.Content.ReadAsStringAsync()).RootElement.GetProperty("error").GetProperty("code").GetString().Should().Be("SLUG_TAKEN");
         using var list = await GetAdmin($"{AdminProjects}?limit=100");
         list.RootElement.GetProperty("items").EnumerateArray().Count(i => i.GetProperty("slug").GetString() == "shared").Should().Be(1);
 

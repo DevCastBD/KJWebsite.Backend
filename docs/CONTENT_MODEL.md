@@ -9,7 +9,7 @@ Every kind of content is a `content_items` row with a `Type`: `project`, `news`,
 | page, faq, team-member, testimonial, partner, press | `pages`, `faqs`, `team-members`, `testimonials`, `partners`, `press` |
 
 Public: `GET /api/v1/content/{segment}` (`lang`, `tag`, `limit`, `offset`) and `/{segment}/{slug}`; `GET /api/v1/content/items/{type}/{slug}` serves **all eight** in the generic shape. Only published items with a translation in the requested language are listed.
-Admin (`content.*` permissions): `GET/POST /api/v1/admin/content/{segment}`, `GET/PUT/DELETE .../{slug}`. POST only creates: a slug that is already used, by a live item or by a deleted one, is a `409 SLUG_TAKEN` and nothing is overwritten or revived (restore a deleted item from the trash). PUT replaces translations, tags and related items. The dedicated `projects` and `news` endpoints keep their create-or-replace POST.
+Admin (`content.*` permissions): `GET/POST /api/v1/admin/content/{segment}`, `GET/PUT/DELETE .../{slug}`. POST only creates: a slug that is already used, by a live item or by a deleted one, is a `409 SLUG_TAKEN` and nothing is overwritten or revived (restore a deleted item from the trash). PUT replaces translations, tags and related items. The dedicated `projects` and `news` endpoints answer POST the same way.
 
 ## Conflict codes (409)
 A `409` from the content admin API carries one of three codes, in `error.code` and in the problem `type`. Clients branch on the code, not on the message:
@@ -17,7 +17,7 @@ A `409` from the content admin API carries one of three codes, in `error.code` a
 | Code | Case | Where |
 |---|---|---|
 | `CONFLICT` | A stale edit: `If-Match` no longer matches, or another editor saved first. Reload and apply the edit again. | Every item `PUT`, revision restore, workflow move, settings write, and the project and news endpoints |
-| `SLUG_TAKEN` | The slug is already used. A deleted item keeps its slug reserved. | `POST .../{segment}` (create), `POST .../items/{type}/{slug}/rename`, `POST .../tags` |
+| `SLUG_TAKEN` | The slug is already used. A deleted item keeps its slug reserved. | `POST .../{segment}` (create, for every type including projects and news), `POST .../items/{type}/{slug}/rename`, `POST .../tags` |
 | `TAG_NAME_TAKEN` | A tag name (en or bn, after normalisation) already belongs to another tag. | `POST .../tags`, `PUT .../tags/{slug}` |
 
 Nothing is saved in any of the three cases. A tag created with a taken slug is `SLUG_TAKEN`, even if its names also clash.

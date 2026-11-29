@@ -83,10 +83,7 @@ public sealed class GenericContentStore(ContentDbContext db, TimeProvider time, 
         if (item is not null && !mustExist)
         {
             // Creating never overwrites or revives: the slug of a deleted item stays reserved until it is restored from the trash.
-            var reserved = item.DeletedAt is null
-                ? $"The slug '{slug}' is already used. Use PUT to edit that item, or pick another slug."
-                : $"The slug '{slug}' belongs to a deleted item and stays reserved. Restore it from the trash, or pick another slug.";
-            return new UpsertResult<ContentItemAdminView>(UpsertOutcome.Conflict, Error: reserved, Code: ContentErrorCodes.SlugTaken);
+            return SlugConflict.Refusal<ContentItemAdminView>(slug, deleted: item.DeletedAt is not null);
         }
 
         var created = false;

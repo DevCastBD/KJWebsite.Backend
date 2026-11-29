@@ -182,8 +182,8 @@ paths:
     post:
       tags:
         - "Admin \u2014 Content"
-      summary: "Create or replace a project"
-      description: "Creates a project with all provided language translations. Replaces (or restores) any existing project with the same slug. Requires the matching \u0060content.*\u0060 permission."
+      summary: "Create a project"
+      description: "Creates a project with all provided language translations. If the slug is already used, by a live project or by a deleted one (a deleted project keeps its slug reserved), the response is 409 SLUG_TAKEN and nothing is changed: use PUT to edit a live project, or restore a deleted one from the trash. Requires the matching \u0060content.*\u0060 permission."
       operationId: "CreateProject"
       requestBody:
         content:
@@ -281,8 +281,8 @@ paths:
     post:
       tags:
         - "Admin \u2014 Content"
-      summary: "Create or replace a news article"
-      description: "Creates a news article with all provided language translations. Replaces (or restores) any existing article with the same slug. Requires the matching \u0060content.*\u0060 permission."
+      summary: "Create a news article"
+      description: "Creates a news article with all provided language translations. If the slug is already used, by a live article or by a deleted one (a deleted article keeps its slug reserved), the response is 409 SLUG_TAKEN and nothing is changed: use PUT to edit a live article, or restore a deleted one from the trash. Requires the matching \u0060content.*\u0060 permission."
       operationId: "CreateNews"
       requestBody:
         content:

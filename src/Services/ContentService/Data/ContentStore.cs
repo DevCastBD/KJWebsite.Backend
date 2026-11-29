@@ -36,6 +36,17 @@ public static class ContentErrorCodes
     public const string TagNameTaken = "TAG_NAME_TAKEN";
 }
 
+/// <summary>The refusal of a create whose slug an item (live or deleted) already holds, worded the same for every content type.</summary>
+public static class SlugConflict
+{
+    public static string Message(string slug, bool deleted) => deleted
+        ? $"The slug '{slug}' belongs to a deleted item and stays reserved. Restore it from the trash, or pick another slug."
+        : $"The slug '{slug}' is already used. Use PUT to edit that item, or pick another slug.";
+
+    public static UpsertResult<T> Refusal<T>(string slug, bool deleted) =>
+        new(UpsertOutcome.Conflict, Error: Message(slug, deleted), Code: ContentErrorCodes.SlugTaken);
+}
+
 /// <summary>Admin entity tags. The version of an item is its `UpdatedAt` (microsecond precision, the database's own), also the EF concurrency token.</summary>
 public static class ContentETag
 {
@@ -88,6 +99,11 @@ public sealed partial class ContentStore(ContentDbContext db, TimeProvider time,
             return new UpsertResult<ProjectItem>(UpsertOutcome.Invalid, Error: error);
         }
 
+        if (!mustExist && await SlugDeletedAsync(ContentTypes.Project, slug) is { } taken)
+        {
+            return SlugConflict.Refusal<ProjectItem>(slug, deleted: taken);
+        }
+
         var (item, created) = await LoadForUpsertAsync(ContentTypes.Project, slug, mustExist);
         if (item is null)
         {
@@ -118,9 +134,9 @@ public sealed partial class ContentStore(ContentDbContext db, TimeProvider time,
             Body = t.FullDescription ?? string.Empty,
             AttributesJson = JsonSerializer.Serialize(new ProjectAttributes(t.ShortTitle ?? t.Title, t.Category ?? request.Category ?? string.Empty, t.Year ?? request.Year ?? string.Empty), Json)
         }));
-        if (!await SaveAsync(item, created))
+        if (await SaveAsync<ProjectItem>(item, created) is { } failed)
         {
-            return new UpsertResult<ProjectItem>(UpsertOutcome.Conflict);
+            return failed;
         }
 
         await revisions.RecordAsync(item.Id, created ? "create" : "update");
@@ -146,6 +162,11 @@ public sealed partial class ContentStore(ContentDbContext db, TimeProvider time,
         if (Validate(slug, request.Status, NewsStatuses, request.Translations.Select(t => (t.Lang, t.Title))) is { } error)
         {
             return new UpsertResult<NewsItem>(UpsertOutcome.Invalid, Error: error);
+        }
+
+        if (!mustExist && await SlugDeletedAsync(ContentTypes.News, slug) is { } taken)
+        {
+            return SlugConflict.Refusal<NewsItem>(slug, deleted: taken);
         }
 
         var (item, created) = await LoadForUpsertAsync(ContentTypes.News, slug, mustExist);
@@ -179,9 +200,9 @@ public sealed partial class ContentStore(ContentDbContext db, TimeProvider time,
             Body = string.Join("\n\n", t.Content ?? []),
             AttributesJson = JsonSerializer.Serialize(new NewsAttributes(t.Date ?? publishedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), t.Tags ?? []), Json)
         }));
-        if (!await SaveAsync(item, created))
+        if (await SaveAsync<NewsItem>(item, created) is { } failed)
         {
-            return new UpsertResult<NewsItem>(UpsertOutcome.Conflict);
+            return failed;
         }
 
         await revisions.RecordAsync(item.Id, created ? "create" : "update");
@@ -224,19 +245,18 @@ public sealed partial class ContentStore(ContentDbContext db, TimeProvider time,
             : [.. items.OrderBy(i => i.SortOrder).ThenBy(i => i.Slug, StringComparer.Ordinal)];
     }
 
+    /// <summary>Whether an item of this type holds the slug: null when it is free, false for a live item, true for a deleted one (its slug stays reserved).</summary>
+    private async Task<bool?> SlugDeletedAsync(string type, string slug) =>
+        await db.Items.AsNoTracking().Where(i => i.Type == type && i.Slug == slug).Select(i => (bool?)(i.DeletedAt != null)).FirstOrDefaultAsync();
+
+    /// <summary>The live item to update, or a new one to create. A create never reuses a row: a taken slug was refused before this point.</summary>
     private async Task<(ContentItemEntity? Item, bool Created)> LoadForUpsertAsync(string type, string slug, bool mustExist)
     {
-        var existing = await db.Items.Include(i => i.Translations).Include(i => i.Project).Include(i => i.News)
-            .FirstOrDefaultAsync(i => i.Type == type && i.Slug == slug);
-        if (existing is not null && (existing.DeletedAt is null || !mustExist))
-        {
-            existing.DeletedAt = null;
-            return (existing, false);
-        }
-
         if (mustExist)
         {
-            return (null, false);
+            var existing = await db.Items.Include(i => i.Translations).Include(i => i.Project).Include(i => i.News)
+                .FirstOrDefaultAsync(i => i.Type == type && i.Slug == slug && i.DeletedAt == null);
+            return (existing, false);
         }
 
         var now = time.GetUtcNow();
@@ -279,8 +299,11 @@ public sealed partial class ContentStore(ContentDbContext db, TimeProvider time,
         }
     }
 
-    /// <summary>Saves the item; false when another editor saved it first (the `UpdatedAt` concurrency token no longer matched).</summary>
-    private async Task<bool> SaveAsync(ContentItemEntity item, bool created)
+    /// <summary>
+    /// Saves the item. Null on success; a conflict when another editor saved it first (the `UpdatedAt` concurrency token no longer matched),
+    /// or, for a create that lost a race to the unique (Type, Slug) index, the same SLUG_TAKEN refusal as a create that found the slug taken.
+    /// </summary>
+    private async Task<UpsertResult<T>?> SaveAsync<T>(ContentItemEntity item, bool created)
     {
         item.UpdatedAt = Now();
         if (created)
@@ -291,11 +314,21 @@ public sealed partial class ContentStore(ContentDbContext db, TimeProvider time,
         try
         {
             await db.SaveChangesAsync();
-            return true;
+            return null;
         }
         catch (DbUpdateConcurrencyException)
         {
-            return false;
+            return new UpsertResult<T>(UpsertOutcome.Conflict);
+        }
+        catch (DbUpdateException) when (created)
+        {
+            // Another create of the same slug saved between the check and this save. Any other database error is not ours to swallow.
+            if (await SlugDeletedAsync(item.Type, item.Slug) is { } taken)
+            {
+                return SlugConflict.Refusal<T>(item.Slug, deleted: taken);
+            }
+
+            throw;
         }
     }
 
