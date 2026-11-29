@@ -58,7 +58,7 @@ public sealed class TaxonomyStore(ContentDbContext db, TimeProvider time)
 
         if (await db.Tags.AnyAsync(t => t.Slug == request.Slug))
         {
-            return new UpsertResult<TagView>(UpsertOutcome.Conflict, Error: $"Tag '{request.Slug}' already exists.", Code: ContentErrorCodes.SlugTaken);
+            return SlugTakenRefusal(request.Slug);
         }
 
         var tag = new TagEntity { Id = $"tag_{Guid.NewGuid():N}", Slug = request.Slug, CreatedAt = time.GetUtcNow() };
@@ -122,11 +122,9 @@ public sealed class TaxonomyStore(ContentDbContext db, TimeProvider time)
         var desired = names.Select(n => (Lang: n.Key, Name: n.Value.Trim(), Normalized: TagNormalizer.Normalize(n.Value))).ToList();
         foreach (var (lang, _, normalized) in desired)
         {
-            var clash = await db.TagNames.Where(n => n.Lang == lang && n.NormalizedName == normalized && n.TagId != tag.Id).Select(n => n.TagId).FirstOrDefaultAsync();
-            if (clash is not null)
+            if (await NameOwnerAsync(tag.Id, lang, normalized) is { } existing)
             {
-                var existing = await db.Tags.Where(t => t.Id == clash).Select(t => t.Slug).FirstAsync();
-                return new UpsertResult<TagView>(UpsertOutcome.Conflict, Error: $"The {lang} name already belongs to tag '{existing}'.", Code: ContentErrorCodes.TagNameTaken);
+                return NameTakenRefusal(lang, existing);
             }
         }
 
@@ -155,8 +153,65 @@ public sealed class TaxonomyStore(ContentDbContext db, TimeProvider time)
             }
         }
 
-        await db.SaveChangesAsync();
+        try
+        {
+            await db.SaveChangesAsync();
+        }
+        catch (DbUpdateException) when (isNew)
+        {
+            // A competing create may have taken the slug or a name between the checks above and this save. Any other database error is not ours to swallow.
+            UpsertResult<TagView>? refusal = null;
+            try
+            {
+                refusal = await RefusalAfterLostRaceAsync(tag, [.. desired.Select(d => (d.Lang, d.Normalized))]);
+            }
+            catch (Exception)
+            {
+                // The lookup itself failed: the original exception is the one to surface (rethrown below).
+            }
+
+            if (refusal is not null)
+            {
+                return refusal;
+            }
+
+            throw;
+        }
+
         return new UpsertResult<TagView>(isNew ? UpsertOutcome.Created : UpsertOutcome.Updated, ToView(tag));
+    }
+
+    private static UpsertResult<TagView> SlugTakenRefusal(string slug) =>
+        new(UpsertOutcome.Conflict, Error: $"Tag '{slug}' already exists.", Code: ContentErrorCodes.SlugTaken);
+
+    private static UpsertResult<TagView> NameTakenRefusal(string lang, string existingSlug) =>
+        new(UpsertOutcome.Conflict, Error: $"The {lang} name already belongs to tag '{existingSlug}'.", Code: ContentErrorCodes.TagNameTaken);
+
+    /// <summary>The slug of another tag that holds this normalised name in this language, or null.</summary>
+    private async Task<string?> NameOwnerAsync(string tagId, string lang, string normalized)
+    {
+        var clash = await db.TagNames.AsNoTracking().Where(n => n.Lang == lang && n.NormalizedName == normalized && n.TagId != tagId).Select(n => n.TagId).FirstOrDefaultAsync();
+        // Tags are hard deleted, so the owner may be gone by now: then there is no owner to name.
+        return clash is null ? null : await db.Tags.AsNoTracking().Where(t => t.Id == clash).Select(t => t.Slug).FirstOrDefaultAsync();
+    }
+
+    /// <summary>The refusal that matches why a create failed (the slug, else a name, is now held by another tag), or null when none does.</summary>
+    private async Task<UpsertResult<TagView>?> RefusalAfterLostRaceAsync(TagEntity tag, List<(string Lang, string Normalized)> names)
+    {
+        if (await db.Tags.AsNoTracking().AnyAsync(t => t.Slug == tag.Slug))
+        {
+            return SlugTakenRefusal(tag.Slug);
+        }
+
+        foreach (var (lang, normalized) in names)
+        {
+            if (await NameOwnerAsync(tag.Id, lang, normalized) is { } existing)
+            {
+                return NameTakenRefusal(lang, existing);
+            }
+        }
+
+        return null;
     }
 
     private static string? Validate(TagUpsertRequest request)

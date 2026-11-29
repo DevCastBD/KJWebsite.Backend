@@ -487,3 +487,11 @@
 - 2026-11-29T13:51Z [claude] 105-issue-268-public-project-status DECISION @cb9ce55: Sponsorship gets a keyed internal Content feed; public routes active only (user confirmed)
 - 2026-11-29T13:51Z [claude] 105-issue-268-public-project-status PHASE PLAN->CONSTRUCT @cb9ce55: plan approved by user
 - 2026-11-29T15:35Z [claude] 105-issue-268-public-project-status PHASE CONSTRUCT->WRAP-UP @cb9ce55: tests, 23 mutations, review, live proof done
+- 2026-11-29T15:41Z [claude] 105-issue-268-public-project-status SIDE-EFFECT @06f107c: pushed branch, opened PR 272 against develop, closes 268 (user approved, not on board)
+- 2026-11-29T18:52Z [claude] 105-issue-268-public-project-status DONE @06f107c: PR 272 merged (user), closes 268; follow-ups already in backlog
+- 2026-11-29T19:23Z [claude] 106-issue-269-generic-slug-race SIDE-EFFECT @9fbb8fc: issue 269 assigned tahmidsparrow, board Backlog to In progress (verified)
+- 2026-11-29T19:23Z [claude] 106-issue-269-generic-slug-race CREATED @9fbb8fc: bug, generic create/rename/tag create slug races
+- 2026-11-29T19:23Z [claude] 106-issue-269-generic-slug-race BRANCH @9fbb8fc: Feature/issue-269-generic-slug-race-409 off origin/develop (plan approved)
+- 2026-11-29T19:23Z [claude] 106-issue-269-generic-slug-race DECISION @9fbb8fc: rename race uses the rename pre-check text; tag slug and name race on create (user confirmed)
+- 2026-11-29T19:23Z [claude] 106-issue-269-generic-slug-race PHASE PLAN->CONSTRUCT @9fbb8fc: plan approved by user
+- 2026-11-29T21:14Z [claude] 106-issue-269-generic-slug-race PHASE CONSTRUCT->WRAP-UP @9fbb8fc: tests, 18 mutations, 2 reviews, live proof done
