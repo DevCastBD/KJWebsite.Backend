@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using KJWebsite.BuildingBlocks.Aggregates;
 
 namespace SponsorshipService.Students;
 
@@ -14,16 +15,31 @@ public interface IProjectCatalogue
     Task<bool?> ExistsAsync(string slug, CancellationToken cancellationToken);
 }
 
-public sealed partial class ProjectCatalogue(IHttpClientFactory factory, ILogger<ProjectCatalogue> logger) : IProjectCatalogue
+public sealed partial class ProjectCatalogue(IHttpClientFactory factory, IConfiguration configuration, ILogger<ProjectCatalogue> logger) : IProjectCatalogue
 {
     public const string ClientName = "content";
+
+    // Programmes may point at a project of any status, which the public project routes no longer show. Content answers these keyed internal routes
+    // instead (Internal:Key, the same shared key as the reporting feeds); without the key, or with a wrong one, Content refuses and the lookup reads as "could not be asked".
+    public const string ListPath = "/internal/v1/content/projects";
+
+    private HttpRequestMessage Get(string path)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, path);
+        if (configuration[AggregateFeedExtensions.KeySetting] is { Length: > 0 } key)
+        {
+            request.Headers.TryAddWithoutValidation(AggregateFeedExtensions.KeyHeader, key);
+        }
+
+        return request;
+    }
 
     public async Task<IReadOnlyList<ProgrammeRef>?> ListAsync(string language, CancellationToken cancellationToken)
     {
         try
         {
-            using var response = await factory.CreateClient(ClientName)
-                .GetAsync($"/api/v1/content/projects?status=all&limit=100&lang={Uri.EscapeDataString(language)}", cancellationToken);
+            using var request = Get($"{ListPath}?limit=100&lang={Uri.EscapeDataString(language)}");
+            using var response = await factory.CreateClient(ClientName).SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 LogRefused(logger, (int)response.StatusCode);
@@ -45,7 +61,8 @@ public sealed partial class ProjectCatalogue(IHttpClientFactory factory, ILogger
     {
         try
         {
-            using var response = await factory.CreateClient(ClientName).GetAsync($"/api/v1/content/projects/{Uri.EscapeDataString(slug)}", cancellationToken);
+            using var request = Get($"{ListPath}/{Uri.EscapeDataString(slug)}");
+            using var response = await factory.CreateClient(ClientName).SendAsync(request, cancellationToken);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
                 return false;

@@ -290,11 +290,17 @@ public sealed class ContentApiFactory : SqliteWebApplicationFactory<ContentServi
 {
     public const string NewsletterWebhookSecret = "test-newsletter-webhook-secret";
 
+    /// <summary>Extra settings a test sets before the first client is created (for example `Internal:Key`).</summary>
+    public Dictionary<string, string?> Settings { get; } = [];
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
         builder.ConfigureAppConfiguration((_, configuration) =>
-            configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Jwt:PublicKeyPem"] = TestTokens.PublicKeyPem(TestJwtKeys.Primary), ["Newsletter:WebhookSecret"] = NewsletterWebhookSecret, ["Newsletter:DispatchEnabled"] = "false", ["Channels:DispatchEnabled"] = "false", ["Social:OgEnabled"] = "false" }));
+        {
+            configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Jwt:PublicKeyPem"] = TestTokens.PublicKeyPem(TestJwtKeys.Primary), ["Newsletter:WebhookSecret"] = NewsletterWebhookSecret, ["Newsletter:DispatchEnabled"] = "false", ["Channels:DispatchEnabled"] = "false", ["Social:OgEnabled"] = "false" });
+            configuration.AddInMemoryCollection(Settings);
+        });
     }
 }
 

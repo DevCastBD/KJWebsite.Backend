@@ -32,8 +32,7 @@ public static class AggregateFeedExtensions
     public static void MapAggregateFeed(this IEndpointRouteBuilder app, string source, Func<HttpContext, Task<AggregateBatch>> collect) =>
         app.MapGet(Route, async (HttpContext context, TimeProvider clock) =>
         {
-            var expected = context.RequestServices.GetRequiredService<IConfiguration>()[KeySetting];
-            if (string.IsNullOrEmpty(expected) || !KeyMatches(expected, context.Request.Headers[KeyHeader].ToString()))
+            if (!HasValidKey(context))
             {
                 return Results.StatusCode(StatusCodes.Status401Unauthorized);
             }
@@ -45,6 +44,17 @@ public static class AggregateFeedExtensions
         .WithName($"{source}AggregateFeed")
         .ExcludeFromDescription()
         .AllowAnonymous();
+
+    /// <summary>Whether the request carries the shared internal key. With no `Internal:Key` configured nothing matches, so a keyed route is closed.</summary>
+    public static bool HasValidKey(HttpContext context)
+    {
+        var expected = context.RequestServices.GetRequiredService<IConfiguration>()[KeySetting];
+        return !string.IsNullOrEmpty(expected) && KeyMatches(expected, context.Request.Headers[KeyHeader].ToString());
+    }
+
+    /// <summary>Gates an internal route behind the shared key: 401 without it (or with no key configured). Pair it with AllowAnonymous and ExcludeFromDescription.</summary>
+    public static RouteHandlerBuilder RequireInternalKey(this RouteHandlerBuilder builder) => builder.AddEndpointFilter(async (context, next) =>
+        HasValidKey(context.HttpContext) ? await next(context) : Results.StatusCode(StatusCodes.Status401Unauthorized));
 
     public static bool KeyMatches(string expected, string supplied) =>
         supplied.Length > 0 && CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(expected)), SHA256.HashData(Encoding.UTF8.GetBytes(supplied)));

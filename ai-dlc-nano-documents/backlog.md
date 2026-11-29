@@ -1,4 +1,11 @@
 # Backlog
+- [2026-11-29] ops: Content and Sponsorship need the same Internal:Key, nothing sets it in appsettings or deploy (found: 105)
+- [2026-11-29] sponsorship: ProjectCatalogue asks limit=100, so programme names are cut past 100 projects (found: 105)
+- [2026-11-29] frontend: mock handlers/content.ts and openapi copy still document public status=all (found: 105)
+- [2026-11-29] content: generic create and rename race answers 500 for the loser (found: 104)
+- [2026-11-29] api-contract: openapi.v1.yaml lists only 200 for the project and news POSTs, no Produces metadata (found: 104)
+- [2026-11-29] reporting: schedule list has no ORDER BY, no delivery status or failure reason, no schedule edit (found: FE 184)
+- [2026-11-29] reporting: file name slug drops non-Latin letters, unknown metric key saves, createdBy is an id (found: FE 183)
 - [2026-11-21] backend/docs: MASTER_PLAN section 1 (service table, Four services, do-not-deploy note) still describes P0 (found: 081)
 - [2026-11-24] content: projects and news POST still overwrite or revive an existing slug; Conflict returns 201 null body (found: 082-issue-242)
 - [2026-11-24] content: same-slug create or rename race ends in a 500 DbUpdateException, not 409 SLUG_TAKEN (found: 082-issue-242)

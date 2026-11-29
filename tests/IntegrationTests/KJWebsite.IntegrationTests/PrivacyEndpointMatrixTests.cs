@@ -62,6 +62,9 @@ public sealed class PrivacyEndpointMatrixTests(PrivacyStack stack) : IClassFixtu
         "GET /.well-known/jwks.json (auth)",
         // Aggregate feeds for the reporting warehouse: closed without the shared Internal:Key, not routed by the gateway and not in the OpenAPI contract.
         "GET /internal/v1/aggregates (content)",
+        // The project feed Sponsorship reads (every status): same shared key, not routed by the gateway, not in the OpenAPI contract, never cached.
+        "GET /internal/v1/content/projects (content)",
+        "GET /internal/v1/content/projects/{slug} (content)",
         "GET /internal/v1/aggregates (cta)",
         "GET /internal/v1/aggregates (finance)",
         "GET /internal/v1/aggregates (membership)",

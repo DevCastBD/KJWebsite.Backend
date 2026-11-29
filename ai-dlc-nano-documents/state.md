@@ -1,14 +1,14 @@
 # AI-DLC Nano State
-- Active work item: work-items/104-issue-244-projects-news-slug-conflict
-- Phase: CONSTRUCT
-- Branch: Feature/issue-244-projects-news-slug-conflict  (off origin/develop)
-- Base SHA: b934167
-- Next step: brief the subagent for the store, handlers, tests and openapi
+- Active work item: work-items/105-issue-268-public-project-status
+- Phase: WRAP-UP
+- Branch: Feature/issue-268-public-project-status
+- Base SHA: cb9ce55
+- Next step: PR text from Codex, commit locally, ask before push (Closes #268)
 - Paused work items:  (newest first)
-  - work-items/103-issue-93-data-quality (DONE, local, stacked)
-  - work-items/102-issue-92-server-analytics (DONE, local, stacked)
-  - work-items/101-issue-90-reporting-engine (DONE, local, stacked)
-  - work-items/100-issue-89-impact-metrics (DONE, local, stacked)
-  - work-items/099-issue-88-backoffice-dashboards (DONE, local, stacked)
-- Uncommitted code: no
-- Last updated: 2026-11-29T03:52Z by claude
+  - work-items/104-issue-244-projects-news-slug-conflict (DONE, PR #267 merged)
+  - work-items/103-issue-93-data-quality (DONE, PR #266 merged)
+  - work-items/102-issue-92-server-analytics (DONE, PR #265 merged)
+  - work-items/101-issue-90-reporting-engine (DONE, PR #264 merged)
+  - work-items/100-issue-89-impact-metrics (DONE, merged)
+- Uncommitted code: yes
+- Last updated: 2026-11-29T15:35Z by claude
