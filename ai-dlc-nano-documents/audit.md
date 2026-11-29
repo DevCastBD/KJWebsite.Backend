@@ -479,3 +479,11 @@
 - 2026-11-29T03:52Z [claude] 104-issue-244-projects-news-slug-conflict DECISION @b934167: mirror GenericContentStore: 409 SLUG_TAKEN for a live or deleted slug (plan approved by user)
 - 2026-11-29T03:52Z [claude] 104-issue-244-projects-news-slug-conflict BRANCH @b934167: Feature/issue-244-projects-news-slug-conflict off origin/develop (plan approved)
 - 2026-11-29T03:52Z [claude] 104-issue-244-projects-news-slug-conflict PHASE PLAN→CONSTRUCT @b934167: plan approved by user
+- 2026-11-29T05:06Z [claude] 104-issue-244-projects-news-slug-conflict SIDE-EFFECT @346790f: pushed branch, opened PR 267 (Closes 244) (user approved)
+- 2026-11-29T05:23Z [claude] 104-issue-244-projects-news-slug-conflict DONE @346790f: PR 267 merged (user), closes 244; follow-ups promoted to backlog
+- 2026-11-29T05:47Z [claude] 104-issue-244-projects-news-slug-conflict SIDE-EFFECT @346790f: filed issues 268 to 271 (follow-ups), added to the board in Backlog (user approved)
+- 2026-11-29T13:48Z [claude] 105-issue-268-public-project-status SIDE-EFFECT @cb9ce55: issue 268 assigned tahmidsparrow, board Backlog to In progress (verified)
+- 2026-11-29T13:48Z [claude] 105-issue-268-public-project-status BRANCH @cb9ce55: Feature/issue-268-public-project-status off origin/develop (plan approved)
+- 2026-11-29T13:51Z [claude] 105-issue-268-public-project-status DECISION @cb9ce55: Sponsorship gets a keyed internal Content feed; public routes active only (user confirmed)
+- 2026-11-29T13:51Z [claude] 105-issue-268-public-project-status PHASE PLAN->CONSTRUCT @cb9ce55: plan approved by user
+- 2026-11-29T15:35Z [claude] 105-issue-268-public-project-status PHASE CONSTRUCT->WRAP-UP @cb9ce55: tests, 23 mutations, review, live proof done

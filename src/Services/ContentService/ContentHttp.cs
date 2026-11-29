@@ -40,11 +40,9 @@ public static class ContentHttp
     public static IResult NotFound(HttpRequest request, string message) =>
         ApiError.Create(request.HttpContext, StatusCodes.Status404NotFound, "NOT_FOUND", message);
 
-    public static bool TryReadStatus(string? status, out string normalized)
-    {
-        normalized = string.IsNullOrWhiteSpace(status) ? "active" : status.Trim().ToLowerInvariant();
-        return normalized is "active" or "all";
-    }
+    /// <summary>The public project list takes `status=active` (or nothing). Any other value, `all` included, is refused: public routes never show an unpublished project.</summary>
+    public static bool IsActiveStatus(string? status) =>
+        string.IsNullOrWhiteSpace(status) || status.Trim().Equals("active", StringComparison.OrdinalIgnoreCase);
 
     public static bool TryReadPaging(int? limit, int? offset, out int safeLimit, out int safeOffset)
     {

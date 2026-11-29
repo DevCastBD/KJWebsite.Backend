@@ -133,9 +133,9 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "ContentSe
 app.MapGet("/api/v1/content/projects", async (HttpRequest request, ContentStore store, string? lang, string? status, int? limit, int? offset) =>
 {
     var resolvedLanguage = LanguageResolver.Resolve(lang, request.Headers.AcceptLanguage.ToString());
-    if (!TryReadStatus(status, out var normalizedStatus))
+    if (!IsActiveStatus(status))
     {
-        return ApiError.Create(request.HttpContext, StatusCodes.Status400BadRequest, "VALIDATION_ERROR", "status must be active or all.");
+        return ApiError.Create(request.HttpContext, StatusCodes.Status400BadRequest, "VALIDATION_ERROR", "status must be active.");
     }
 
     if (!TryReadPaging(limit, offset, out var safeLimit, out var safeOffset))
@@ -143,11 +143,11 @@ app.MapGet("/api/v1/content/projects", async (HttpRequest request, ContentStore 
         return ApiError.Create(request.HttpContext, StatusCodes.Status400BadRequest, "VALIDATION_ERROR", "Invalid paging values.");
     }
 
-    return Cached(request, Page(await store.ProjectsAsync(resolvedLanguage, normalizedStatus), safeLimit, safeOffset, resolvedLanguage));
+    return Cached(request, Page(await store.ProjectsAsync(resolvedLanguage), safeLimit, safeOffset, resolvedLanguage));
 })
 .WithName("GetProjects")
-.WithSummary("List projects (paginated)")
-.WithDescription("Returns `{ items, total, limit, offset, lang }`. `lang`: en/bn (default en). `status`: active/all (default active). `limit`: 1–100 (default 20). `offset`: default 0. ETag + Cache-Control are set.")
+.WithSummary("List active projects (paginated)")
+.WithDescription("Returns `{ items, total, limit, offset, lang }` for active projects only; drafts, projects in review, scheduled and archived projects are never public (editors see every status in the admin list). `lang`: en/bn (default en). `status`: active (default); any other value, including `all`, is a 400 VALIDATION_ERROR. `limit`: 1–100 (default 20). `offset`: default 0. ETag + Cache-Control are set.")
 .WithTags("Content")
 .CachePublicContent()
 .AllowAnonymous();
@@ -161,8 +161,8 @@ app.MapGet("/api/v1/content/projects/{id}", async (HttpRequest request, ContentS
         : Cached(request, item);
 })
 .WithName("GetProjectById")
-.WithSummary("Get project by ID")
-.WithDescription("Returns a single project by slug ID in the requested language (`lang`: en/bn, default en).")
+.WithSummary("Get active project by ID")
+.WithDescription("Returns a single active project by slug ID in the requested language (`lang`: en/bn, default en). A project that is not active (draft, in review, scheduled, archived) or was deleted answers 404 NOT_FOUND; editors read it through the admin endpoint.")
 .WithTags("Content")
 .CachePublicContent()
 .AllowAnonymous();
@@ -204,7 +204,7 @@ app.MapGet("/api/v1/content/bootstrap", async (HttpRequest request, ContentStore
     var resolvedLanguage = LanguageResolver.Resolve(lang, request.Headers.AcceptLanguage.ToString());
     return Cached(request, new
     {
-        projects = Page(await store.ProjectsAsync(resolvedLanguage, "active"), MaxPageSize, 0, resolvedLanguage),
+        projects = Page(await store.ProjectsAsync(resolvedLanguage), MaxPageSize, 0, resolvedLanguage),
         news = Page(await store.NewsAsync(resolvedLanguage), MaxPageSize, 0, resolvedLanguage),
         settings = (await settingsStore.PublicAsync(resolvedLanguage)).Settings,
         lang = resolvedLanguage
@@ -390,6 +390,7 @@ app.MapGenericContent();
 app.MapSettings();
 app.MapBackOffice();
 app.MapPublicExtras();
+app.MapInternalProjects();
 app.MapAggregateFeed(ContentAggregates.Source, ctx => ContentAggregates.CollectAsync(ctx.RequestServices.GetRequiredService<ContentDbContext>(), ctx.RequestServices.GetRequiredService<TimeProvider>(), ctx.RequestAborted));
 app.MapAuditLog<ContentDbContext>("/api/v1/admin/content/audit", "Content");
 

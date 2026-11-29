@@ -68,6 +68,7 @@ public static class ContentETag
 /// <summary>Reads and writes content, and maps it to the public and admin shapes. Deleting is soft: the row stays and its slug stays reserved.</summary>
 public sealed partial class ContentStore(ContentDbContext db, TimeProvider time, RevisionStore revisions, TranslationPolicy policy)
 {
+    private const string ProjectActive = "active";
     private static readonly string[] ProjectStatuses = ["active", "draft", "in_review", "scheduled", "archived"];
     private static readonly string[] NewsStatuses = ["published", "draft", "in_review", "scheduled", "archived"];
     private static readonly string[] Languages = ["en", "bn"];
@@ -78,13 +79,23 @@ public sealed partial class ContentStore(ContentDbContext db, TimeProvider time,
 
     // ---- projects
 
-    public async Task<List<ProjectItem>> ProjectsAsync(string lang, string status)
+    /// <summary>The public project list: active projects only. A draft, in review, scheduled or archived project is never public.</summary>
+    public async Task<List<ProjectItem>> ProjectsAsync(string lang)
     {
         var items = await LiveAsync(ContentTypes.Project);
-        return [.. items.Where(i => status == "all" || i.Status == "active").Select(i => PublicProject(i, lang)).OfType<ProjectItem>()];
+        return [.. items.Where(i => i.Status == ProjectActive).Select(i => PublicProject(i, lang)).OfType<ProjectItem>()];
     }
 
+    /// <summary>The public project by slug: null unless the project is active, so an unpublished or restored project answers 404 like a missing one.</summary>
     public async Task<ProjectItem?> ProjectAsync(string slug, string lang) =>
+        (await LiveAsync(ContentTypes.Project, slug)).Where(i => i.Status == ProjectActive).Select(i => PublicProject(i, lang)).FirstOrDefault(p => p is not null);
+
+    /// <summary>Every live project of any status, for the keyed internal feed (never public). Deleted projects are not included.</summary>
+    public async Task<List<ProjectItem>> InternalProjectsAsync(string lang) =>
+        [.. (await LiveAsync(ContentTypes.Project)).Select(i => PublicProject(i, lang)).OfType<ProjectItem>()];
+
+    /// <summary>One live project of any status, for the keyed internal feed (never public). Null when it is missing or deleted.</summary>
+    public async Task<ProjectItem?> InternalProjectAsync(string slug, string lang) =>
         (await LiveAsync(ContentTypes.Project, slug)).Select(i => PublicProject(i, lang)).FirstOrDefault(p => p is not null);
 
     public async Task<List<ProjectAdminView>> AdminProjectsAsync() => [.. (await LiveAsync(ContentTypes.Project)).Select(ToProjectAdminView)];

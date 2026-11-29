@@ -21,8 +21,8 @@ paths:
     get:
       tags:
         - "Content"
-      summary: "List projects (paginated)"
-      description: "Returns \u0060{ items, total, limit, offset, lang }\u0060. \u0060lang\u0060: en/bn (default en). \u0060status\u0060: active/all (default active). \u0060limit\u0060: 1\u2013100 (default 20). \u0060offset\u0060: default 0. ETag \u002B Cache-Control are set."
+      summary: "List active projects (paginated)"
+      description: "Returns \u0060{ items, total, limit, offset, lang }\u0060 for active projects only; drafts, projects in review, scheduled and archived projects are never public (editors see every status in the admin list). \u0060lang\u0060: en/bn (default en). \u0060status\u0060: active (default); any other value, including \u0060all\u0060, is a 400 VALIDATION_ERROR. \u0060limit\u0060: 1\u2013100 (default 20). \u0060offset\u0060: default 0. ETag \u002B Cache-Control are set."
       operationId: "GetProjects"
       parameters:
         -
@@ -60,8 +60,8 @@ paths:
     get:
       tags:
         - "Content"
-      summary: "Get project by ID"
-      description: "Returns a single project by slug ID in the requested language (\u0060lang\u0060: en/bn, default en)."
+      summary: "Get active project by ID"
+      description: "Returns a single active project by slug ID in the requested language (\u0060lang\u0060: en/bn, default en). A project that is not active (draft, in review, scheduled, archived) or was deleted answers 404 NOT_FOUND; editors read it through the admin endpoint."
       operationId: "GetProjectById"
       parameters:
         -
