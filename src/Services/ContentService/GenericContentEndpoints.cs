@@ -369,7 +369,7 @@ public static class GenericContentEndpoints
     private static IResult Respond<T>(HttpRequest request, UpsertResult<T> result, string? created) => result.Outcome switch
     {
         UpsertOutcome.NotFound or UpsertOutcome.Invalid or UpsertOutcome.Conflict or UpsertOutcome.Forbidden => Failure(request, result),
-        // POST only creates (an existing slug is a 409 SLUG_TAKEN), so a created item is a 201; the old project and news endpoints still replace.
+        // POST only creates (an existing slug is a 409 SLUG_TAKEN), so a created item is a 201.
         UpsertOutcome.Created or UpsertOutcome.Updated when created is not null => Results.Created(created, result.Value),
         _ => Results.Ok(result.Value)
     };

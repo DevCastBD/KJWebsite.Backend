@@ -287,13 +287,13 @@ app.MapPost("/api/v1/admin/content/projects", async (HttpRequest request, System
 {
     var result = await store.UpsertProjectAsync(payload.Slug, payload, mustExist: false, canPublish: user.HasPermission(Permissions.ContentPublish));
     SetETag(request, result.ETag);
-    return result.Outcome is UpsertOutcome.Invalid or UpsertOutcome.Forbidden
-        ? Failure(request, result)
-        : Results.Created($"/api/v1/content/projects/{payload.Slug}", result.Value);
+    return result.Outcome == UpsertOutcome.Created
+        ? Results.Created($"/api/v1/content/projects/{payload.Slug}", result.Value)
+        : Failure(request, result);
 })
 .WithName("CreateProject")
-.WithSummary("Create or replace a project")
-.WithDescription("Creates a project with all provided language translations. Replaces (or restores) any existing project with the same slug. Requires the matching `content.*` permission.")
+.WithSummary("Create a project")
+.WithDescription("Creates a project with all provided language translations. If the slug is already used, by a live project or by a deleted one (a deleted project keeps its slug reserved), the response is 409 SLUG_TAKEN and nothing is changed: use PUT to edit a live project, or restore a deleted one from the trash. Requires the matching `content.*` permission.")
 .WithTags("Admin — Content")
 .EvictsContentCache()
 .RequirePermission(Permissions.ContentCreate);
@@ -333,13 +333,13 @@ app.MapPost("/api/v1/admin/content/news", async (HttpRequest request, System.Sec
 {
     var result = await store.UpsertNewsAsync(payload.Slug, payload, mustExist: false, canPublish: user.HasPermission(Permissions.ContentPublish));
     SetETag(request, result.ETag);
-    return result.Outcome is UpsertOutcome.Invalid or UpsertOutcome.Forbidden
-        ? Failure(request, result)
-        : Results.Created($"/api/v1/content/news/{payload.Slug}", result.Value);
+    return result.Outcome == UpsertOutcome.Created
+        ? Results.Created($"/api/v1/content/news/{payload.Slug}", result.Value)
+        : Failure(request, result);
 })
 .WithName("CreateNews")
-.WithSummary("Create or replace a news article")
-.WithDescription("Creates a news article with all provided language translations. Replaces (or restores) any existing article with the same slug. Requires the matching `content.*` permission.")
+.WithSummary("Create a news article")
+.WithDescription("Creates a news article with all provided language translations. If the slug is already used, by a live article or by a deleted one (a deleted article keeps its slug reserved), the response is 409 SLUG_TAKEN and nothing is changed: use PUT to edit a live article, or restore a deleted one from the trash. Requires the matching `content.*` permission.")
 .WithTags("Admin — Content")
 .EvictsContentCache()
 .RequirePermission(Permissions.ContentCreate);

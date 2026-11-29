@@ -474,3 +474,8 @@
 - 2026-11-27T16:00Z [claude] 101-issue-90-reporting-engine DONE: feat/issue-90-reporting-engine stacked on #89; targeted tests pass; full suite skipped at user request; nothing pushed
 - 2026-11-27T17:00Z [claude] 102-issue-92-server-analytics DONE: feat/issue-92-server-analytics stacked on #90; targeted tests pass; full suite skipped at user request; nothing pushed
 - 2026-11-27T18:00Z [claude] 103-issue-93-data-quality DONE: feat/issue-93-data-quality stacked on #92; targeted tests pass; full suite skipped at user request; donor/member merge not built (decisions only); nothing pushed
+- 2026-11-29T03:52Z [claude] 104-issue-244-projects-news-slug-conflict CREATED @b934167: POST projects and news must refuse an existing slug (#244)
+- 2026-11-29T03:52Z [claude] 104-issue-244-projects-news-slug-conflict SIDE-EFFECT @b934167: #244 board status Backlog to In progress; already assigned to tahmidsparrow (verified)
+- 2026-11-29T03:52Z [claude] 104-issue-244-projects-news-slug-conflict DECISION @b934167: mirror GenericContentStore: 409 SLUG_TAKEN for a live or deleted slug (plan approved by user)
+- 2026-11-29T03:52Z [claude] 104-issue-244-projects-news-slug-conflict BRANCH @b934167: Feature/issue-244-projects-news-slug-conflict off origin/develop (plan approved)
+- 2026-11-29T03:52Z [claude] 104-issue-244-projects-news-slug-conflict PHASE PLAN→CONSTRUCT @b934167: plan approved by user

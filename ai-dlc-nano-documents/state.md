@@ -1,9 +1,9 @@
 # AI-DLC Nano State
-- Active work item: none
-- Phase: —
-- Branch: feat/issue-93-data-quality
-- Base SHA: stacked
-- Next step: user reviews stacked branches #94, #88, #89, #90, #92, #93 (nothing pushed); then push/PRs on request
+- Active work item: work-items/104-issue-244-projects-news-slug-conflict
+- Phase: CONSTRUCT
+- Branch: Feature/issue-244-projects-news-slug-conflict  (off origin/develop)
+- Base SHA: b934167
+- Next step: brief the subagent for the store, handlers, tests and openapi
 - Paused work items:  (newest first)
   - work-items/103-issue-93-data-quality (DONE, local, stacked)
   - work-items/102-issue-92-server-analytics (DONE, local, stacked)
@@ -11,4 +11,4 @@
   - work-items/100-issue-89-impact-metrics (DONE, local, stacked)
   - work-items/099-issue-88-backoffice-dashboards (DONE, local, stacked)
 - Uncommitted code: no
-- Last updated: 2026-11-27 by claude
+- Last updated: 2026-11-29T03:52Z by claude
