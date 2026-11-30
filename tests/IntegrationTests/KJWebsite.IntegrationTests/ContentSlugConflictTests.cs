@@ -415,7 +415,7 @@ public sealed class ContentSlugConflictTests : IDisposable
 }
 
 /// <summary>Before the first save that inserts a content item of the given type and slug, commits a competing row with the same type and slug from a second context.</summary>
-public sealed class CompetingInsertInterceptor(string type, string slug, Func<ContentDbContext> competitorContext) : SaveChangesInterceptor
+public sealed class CompetingInsertInterceptor(string type, string slug, Func<ContentDbContext> competitorContext, string competitorId = CompetingInsertInterceptor.CompetitorId) : SaveChangesInterceptor
 {
     public const string CompetitorId = "cnt_competitor";
     private int _fired;
@@ -432,13 +432,13 @@ public sealed class CompetingInsertInterceptor(string type, string slug, Func<Co
             await using var other = competitorContext();
             other.Items.Add(new ContentItemEntity
             {
-                Id = CompetitorId,
+                Id = competitorId,
                 Type = type,
                 Slug = slug,
                 Status = "draft",
                 CreatedAt = now,
                 UpdatedAt = now,
-                Translations = [new ContentTranslationEntity { ContentItemId = CompetitorId, Lang = "en", Title = "Competitor" }]
+                Translations = [new ContentTranslationEntity { ContentItemId = competitorId, Lang = "en", Title = "Competitor" }]
             });
             await other.SaveChangesAsync(cancellationToken);
         }
@@ -447,8 +447,11 @@ public sealed class CompetingInsertInterceptor(string type, string slug, Func<Co
     }
 }
 
-/// <summary>Once armed, fails the save that updates the content item of the given type and slug with a database error that is not a concurrency conflict.</summary>
-public sealed class FailingUpdateInterceptor(string type, string slug) : SaveChangesInterceptor
+/// <summary>
+/// Once armed, fails the save that writes the content item of the given type and slug (by default an update, or an insert with <see cref="EntityState.Added"/>;
+/// for a rename the slug is the new one) with a database error that is not a concurrency conflict.
+/// </summary>
+public sealed class FailingUpdateInterceptor(string type, string slug, EntityState state = EntityState.Modified) : SaveChangesInterceptor
 {
     private int _fired;
 
@@ -466,7 +469,7 @@ public sealed class FailingUpdateInterceptor(string type, string slug) : SaveCha
     {
         if (Armed
             && eventData.Context is { } context
-            && context.ChangeTracker.Entries<ContentItemEntity>().Any(e => e.State == EntityState.Modified && e.Entity.Type == type && e.Entity.Slug == slug))
+            && context.ChangeTracker.Entries<ContentItemEntity>().Any(e => e.State == state && e.Entity.Type == type && e.Entity.Slug == slug))
         {
             Interlocked.Exchange(ref _fired, 1);
             throw new DbUpdateException("simulated database failure");

@@ -45,6 +45,10 @@ public static class SlugConflict
 
     public static UpsertResult<T> Refusal<T>(string slug, bool deleted) =>
         new(UpsertOutcome.Conflict, Error: Message(slug, deleted), Code: ContentErrorCodes.SlugTaken);
+
+    /// <summary>The refusal of a rename to a slug an item (live or deleted) already holds: one text for the pre-check and for a rename that lost a race.</summary>
+    public static UpsertResult<T> RenameRefusal<T>(string newSlug) =>
+        new(UpsertOutcome.Conflict, Error: $"The slug '{newSlug}' is already used (a deleted item keeps its slug reserved).", Code: ContentErrorCodes.SlugTaken);
 }
 
 /// <summary>Admin entity tags. The version of an item is its `UpdatedAt` (microsecond precision, the database's own), also the EF concurrency token.</summary>

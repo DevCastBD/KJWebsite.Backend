@@ -1,8 +1,9 @@
 # Backlog
+- [2026-11-30] content: tag replace (PUT) name race still answers 500 for the loser (found: 106)
+- [2026-11-30] content: concurrent renames of one item to different slugs answer 500 (redirect index) (found: 106)
 - [2026-11-29] ops: Content and Sponsorship need the same Internal:Key, nothing sets it in appsettings or deploy (found: 105)
 - [2026-11-29] sponsorship: ProjectCatalogue asks limit=100, so programme names are cut past 100 projects (found: 105)
 - [2026-11-29] frontend: mock handlers/content.ts and openapi copy still document public status=all (found: 105)
-- [2026-11-29] content: generic create and rename race answers 500 for the loser (found: 104)
 - [2026-11-29] api-contract: openapi.v1.yaml lists only 200 for the project and news POSTs, no Produces metadata (found: 104)
 - [2026-11-29] reporting: schedule list has no ORDER BY, no delivery status or failure reason, no schedule edit (found: FE 184)
 - [2026-11-29] reporting: file name slug drops non-Latin letters, unknown metric key saves, createdBy is an id (found: FE 183)

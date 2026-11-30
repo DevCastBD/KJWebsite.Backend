@@ -129,9 +129,9 @@ public sealed class GenericContentStore(ContentDbContext db, TimeProvider time, 
         ReplaceTranslations(item, request.Translations);
         ReplaceTags(item, tags);
         ReplaceRelated(item, related.Items);
-        if (!await SaveAsync(item, created))
+        if (await SaveAsync(item, created) is { } failed)
         {
-            return new UpsertResult<ContentItemAdminView>(UpsertOutcome.Conflict);
+            return failed;
         }
 
         await revisions.RecordAsync(item.Id, created ? "create" : "update");
@@ -195,7 +195,7 @@ public sealed class GenericContentStore(ContentDbContext db, TimeProvider time, 
 
         if (await db.Items.AnyAsync(i => i.Type == type && i.Slug == newSlug))
         {
-            return new UpsertResult<ContentItemAdminView>(UpsertOutcome.Conflict, Error: $"The slug '{newSlug}' is already used (a deleted item keeps its slug reserved).", Code: ContentErrorCodes.SlugTaken);
+            return SlugConflict.RenameRefusal<ContentItemAdminView>(newSlug);
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync();
@@ -208,9 +208,36 @@ public sealed class GenericContentStore(ContentDbContext db, TimeProvider time, 
         }
 
         item.Slug = newSlug;
-        if (!await SaveAsync(item, created: false))
+        try
         {
-            return new UpsertResult<ContentItemAdminView>(UpsertOutcome.Conflict);
+            if (await SaveAsync(item, created: false) is { } failed)
+            {
+                return failed;
+            }
+        }
+        catch (DbUpdateException)
+        {
+            // A competing row may have taken newSlug between the check above and this save. The lookup must not run inside the failed
+            // transaction (PostgreSQL refuses every command in an aborted one), so the transaction, redirect changes included, is rolled back first.
+            bool? held = null;
+            try
+            {
+                await transaction.RollbackAsync();
+                // Another row holds it: not this item's own (a repeated rename that already committed), which is a different failure.
+                held = await SlugDeletedAsync(type, newSlug, excludeId: item.Id);
+            }
+            catch (Exception)
+            {
+                // The recovery itself failed: the original exception is the one to surface (rethrown below).
+            }
+
+            if (held is not null)
+            {
+                return SlugConflict.RenameRefusal<ContentItemAdminView>(newSlug);
+            }
+
+            // Any other database error is not ours to swallow.
+            throw;
         }
 
         await transaction.CommitAsync();
@@ -358,9 +385,9 @@ public sealed class GenericContentStore(ContentDbContext db, TimeProvider time, 
 
         ReplaceTags(item, tags);
         ReplaceRelated(item, related);
-        if (!await SaveAsync(item, created: false))
+        if (await SaveAsync(item, created: false) is { } failed)
         {
-            return new UpsertResult<ContentItemAdminView>(UpsertOutcome.Conflict);
+            return failed;
         }
 
         await revisions.RecordAsync(item.Id, $"restore:{number}");
@@ -391,9 +418,9 @@ public sealed class GenericContentStore(ContentDbContext db, TimeProvider time, 
         item.DeletedAt = null;
         item.Status = StatusRules.Draft;
         item.ScheduledPublishAt = null;
-        if (!await SaveAsync(item, created: false))
+        if (await SaveAsync(item, created: false) is { } failed)
         {
-            return new UpsertResult<ContentItemAdminView>(UpsertOutcome.Conflict);
+            return failed;
         }
 
         await revisions.RecordAsync(item.Id, "undelete");
@@ -414,9 +441,9 @@ public sealed class GenericContentStore(ContentDbContext db, TimeProvider time, 
 
     private async Task<UpsertResult<ContentItemAdminView>> SaveTaxonomyAsync(ContentItemEntity item, string reason)
     {
-        if (!await SaveAsync(item, created: false))
+        if (await SaveAsync(item, created: false) is { } failed)
         {
-            return new UpsertResult<ContentItemAdminView>(UpsertOutcome.Conflict);
+            return failed;
         }
 
         await revisions.RecordAsync(item.Id, reason);
@@ -515,7 +542,12 @@ public sealed class GenericContentStore(ContentDbContext db, TimeProvider time, 
         }
     }
 
-    private async Task<bool> SaveAsync(ContentItemEntity item, bool created)
+    /// <summary>
+    /// Saves the item. Null on success; a conflict when another editor saved it first (the `UpdatedAt` concurrency token no longer matched),
+    /// or, for a create that lost a race to the unique (Type, Slug) index, the same SLUG_TAKEN refusal as a create that found the slug taken.
+    /// Any other database error is thrown (the rename keeps its own handling because it saves inside a transaction).
+    /// </summary>
+    private async Task<UpsertResult<ContentItemAdminView>?> SaveAsync(ContentItemEntity item, bool created)
     {
         item.UpdatedAt = Now();
         if (created)
@@ -526,13 +558,37 @@ public sealed class GenericContentStore(ContentDbContext db, TimeProvider time, 
         try
         {
             await db.SaveChangesAsync();
-            return true;
+            return null;
         }
         catch (DbUpdateConcurrencyException)
         {
-            return false;
+            return new UpsertResult<ContentItemAdminView>(UpsertOutcome.Conflict);
+        }
+        catch (DbUpdateException) when (created)
+        {
+            // Another create of the same slug saved between the check and this save. Any other database error is not ours to swallow.
+            bool? taken = null;
+            try
+            {
+                taken = await SlugDeletedAsync(item.Type, item.Slug);
+            }
+            catch (Exception)
+            {
+                // The lookup itself failed: the original exception is the one to surface (rethrown below).
+            }
+
+            if (taken is { } deleted)
+            {
+                return SlugConflict.Refusal<ContentItemAdminView>(item.Slug, deleted);
+            }
+
+            throw;
         }
     }
+
+    /// <summary>Whether another item of this type holds the slug (not <paramref name="excludeId"/>): null when it is free, false for a live item, true for a deleted one (its slug stays reserved).</summary>
+    private async Task<bool?> SlugDeletedAsync(string type, string slug, string? excludeId = null) =>
+        await db.Items.AsNoTracking().Where(i => i.Type == type && i.Slug == slug && i.Id != excludeId).Select(i => (bool?)(i.DeletedAt != null)).FirstOrDefaultAsync();
 
     private DateTimeOffset Now() => new(time.GetUtcNow().UtcTicks / 10 * 10, TimeSpan.Zero);
 
