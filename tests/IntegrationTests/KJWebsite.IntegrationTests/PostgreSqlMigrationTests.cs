@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using ReportingService.Data;
 
 namespace KJWebsite.IntegrationTests;
 
@@ -119,6 +120,48 @@ public sealed class PostgreSqlMigrationTests
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(sql, connection);
         return Convert.ToInt64(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    [RequiresPostgresFact]
+    public async Task ReportingMigrationsApplyToAFreshDatabaseAndAddTheScheduleDeliveryColumnsWithoutTouchingExistingRows()
+    {
+        var databaseName = await TestPostgres.CreateUniqueDatabaseAsync("reporting_migration_test");
+        var connectionString = TestPostgres.ConnectionStringFor(databaseName);
+        try
+        {
+            var options = new DbContextOptionsBuilder<ReportingDbContext>()
+                .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "reporting"))
+                .Options;
+            await using var db = new ReportingDbContext(options);
+            var migrator = db.GetService<IMigrator>();
+
+            await migrator.MigrateAsync("20261127092739_AnalyticsEvents");
+            await Execute(connectionString, """
+                INSERT INTO reporting.report_schedules ("Id","ReportId","DayOfMonth","HourUtc","Formats","ParametersJson","Active","NextRunAt","FailureCount","CreatedAt")
+                VALUES ('sch_old','rpt_old',5,4,'xlsx','{}',true,now(),2,now());
+                """);
+            (await Scalar(connectionString, "SELECT count(*) FROM information_schema.columns WHERE table_schema='reporting' AND table_name='report_schedules' AND column_name IN ('LastAttemptAt','LastFailureCode','LastFailureReason','LastDeliveredPeriod')")).Should().Be(0);
+
+            await migrator.MigrateAsync();
+
+            db.Database.GetAppliedMigrations().Should().HaveCount(5).And.Contain(m => m.EndsWith("AddScheduleDeliveryFields", StringComparison.Ordinal));
+            db.Database.GetPendingMigrations().Should().BeEmpty();
+            db.Database.HasPendingModelChanges().Should().BeFalse("the snapshot must match the model");
+            (await TableExists(connectionString, "reporting", "report_schedules")).Should().BeTrue();
+            (await TableExists(connectionString, "public", "report_schedules")).Should().BeFalse();
+            (await Scalar(connectionString, """
+                SELECT count(*) FROM information_schema.columns WHERE table_schema='reporting' AND table_name='report_schedules' AND is_nullable='YES' AND (
+                    (column_name='LastAttemptAt' AND data_type='timestamp with time zone') OR
+                    (column_name='LastFailureCode' AND data_type='character varying' AND character_maximum_length=40) OR
+                    (column_name='LastFailureReason' AND data_type='character varying' AND character_maximum_length=200) OR
+                    (column_name='LastDeliveredPeriod' AND data_type='character varying' AND character_maximum_length=16))
+                """)).Should().Be(4);
+            (await Scalar(connectionString, """SELECT count(*) FROM reporting.report_schedules WHERE "Id"='sch_old' AND "FailureCount"=2 AND "LastAttemptAt" IS NULL AND "LastFailureCode" IS NULL AND "LastFailureReason" IS NULL AND "LastDeliveredPeriod" IS NULL""")).Should().Be(1);
+        }
+        finally
+        {
+            await TestPostgres.DropDatabaseAsync(databaseName);
+        }
     }
 
     [RequiresPostgresFact]

@@ -73,6 +73,21 @@ public sealed class ReportScheduleEntity
 
     public string? CreatedBy { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>When the scheduler last tried this schedule, whether it succeeded or not. Null until the first attempt.</summary>
+    public DateTimeOffset? LastAttemptAt { get; set; }
+
+    /// <summary>Why the last attempt failed (see ScheduleFailure); null after a success or before any attempt.</summary>
+    public string? LastFailureCode { get; set; }
+
+    /// <summary>A fixed sentence chosen from the code. Never exception text, an address or mail content.</summary>
+    public string? LastFailureReason { get; set; }
+
+    /// <summary>
+    /// The report period (`yyyy-MM`) the last fully delivered run covered, kept so an edit or restart does not mail the same period again. Null when nothing was delivered yet or the
+    /// schedule's window is fixed by its parameters. Never shown in the API.
+    /// </summary>
+    public string? LastDeliveredPeriod { get; set; }
 }
 
 /// <summary>Someone a schedule mails. The address is encrypted and kept out of the audit log values; who added or removed whom, and when, is in the audit log. Removal ends the row, it is not deleted.</summary>

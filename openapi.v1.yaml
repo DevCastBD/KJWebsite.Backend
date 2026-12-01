@@ -9348,7 +9348,8 @@ paths:
     get:
       tags:
         - "Schedules"
-      summary: "A report\u0027s schedules with their recipients"
+      summary: "A report\u0027s schedules with their recipients, in a fixed order"
+      description: "Ordered running schedules first (stopped ones last), then by \u0060dayOfMonth\u0060, \u0060hourUtc\u0060, creation time and id, so the order is the same on every call. Each schedule carries \u0060lastAttemptAt\u0060 and, after a failed attempt, \u0060lastFailureCode\u0060 and \u0060lastFailureReason\u0060 (a fixed sentence, never server text); each recipient carries \u0060lastDelivery\u0060 (\u0060sent\u0060 or \u0060failed\u0060, with its time), which is null while no mail has been attempted to them. Requires \u0060reporting.manage\u0060."
       operationId: "ListReportSchedules"
       parameters:
         -
@@ -9365,10 +9366,40 @@ paths:
               schema:
                 $ref: "#/components/schemas/ScheduleListView"
   "/api/v1/admin/reporting/report-schedules/{id}":
+    patch:
+      tags:
+        - "Schedules"
+      summary: "Change a schedule\u0027s day, hour or formats"
+      description: "\u0060{dayOfMonth? (1-28), hourUtc? (0-23), formats? (csv, xlsx, pdf)}\u0060: send at least one, a missing or null value stays as it is, and \u0060formats\u0060 cannot be empty. Parameters cannot be changed (stop the schedule and create another). A running schedule that is not failing is due at the next occurrence of its new day and hour, one month later if the new slot is later this month and would generate the period the schedule last delivered completely (remembered on the schedule, not shown), so a period is never mailed twice. A run that is already due and has not started keeps its time, and an edit never moves the pending run into a later calendar month than the one it is pending in, so no period is skipped. One that is failing keeps its pending retry and uses the new day and hour after the next success; new formats are stored too, and the pending retry reuses the files if they were already generated, otherwise it generates with the current formats. A stopped schedule stays stopped (see restart). A request that changes nothing changes nothing. Needs the same access as creating a schedule (\u0060reporting.manage\u0060, and \u0060finance.view\u0060 for a financial report); \u0060reporting.recipients\u0060 is not needed. 422 \u0060ARCHIVED\u0060 when the report is archived. Returns the schedule."
+      operationId: "UpdateReportSchedule"
+      parameters:
+        -
+          name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                -
+                  type: "null"
+                -
+                  $ref: "#/components/schemas/ScheduleUpdateRequest"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduleView"
     delete:
       tags:
         - "Schedules"
       summary: "Stop a schedule"
+      description: "The schedule stops running; it can be edited while stopped and started again with the restart operation, unless its report is archived. Requires \u0060reporting.manage\u0060."
       operationId: "StopReportSchedule"
       parameters:
         -
@@ -9380,6 +9411,27 @@ paths:
       responses:
         "200":
           description: "OK"
+  "/api/v1/admin/reporting/report-schedules/{id}/restart":
+    post:
+      tags:
+        - "Schedules"
+      summary: "Start a stopped schedule again"
+      description: "No body. The schedule becomes active, its next run is the next occurrence of its day and hour (never a time in the past, so it does not fire at once for an old month, and one month later if the slot would generate the period last delivered completely; periods that passed while it was stopped are skipped, and a period delivered only in part is generated and mailed again to everyone), and its failure count, failing period and last failure are cleared. A schedule that is already running is returned unchanged. Same access as updating a schedule; 422 \u0060ARCHIVED\u0060 when the report is archived. Returns the schedule."
+      operationId: "RestartReportSchedule"
+      parameters:
+        -
+          name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScheduleView"
   "/api/v1/admin/reporting/report-schedules/{id}/recipients":
     post:
       tags:
@@ -14501,6 +14553,17 @@ components:
           type:
             - "null"
             - "string"
+    RecipientDelivery:
+      required:
+        - "status"
+        - "at"
+      type: "object"
+      properties:
+        status:
+          type: "string"
+        at:
+          type: "string"
+          format: "date-time"
     RecipientRequest:
       required:
         - "email"
@@ -14529,6 +14592,12 @@ components:
         addedAt:
           type: "string"
           format: "date-time"
+        lastDelivery:
+          oneOf:
+            -
+              type: "null"
+            -
+              $ref: "#/components/schemas/RecipientDelivery"
     ReportCreateRequest:
       required:
         - "name"
@@ -14767,6 +14836,29 @@ components:
             - "object"
           additionalProperties:
             type: "string"
+    ScheduleUpdateRequest:
+      type: "object"
+      properties:
+        dayOfMonth:
+          pattern: "^-?(?:0|[1-9]\\d*)$"
+          type:
+            - "null"
+            - "integer"
+            - "string"
+          format: "int32"
+        hourUtc:
+          pattern: "^-?(?:0|[1-9]\\d*)$"
+          type:
+            - "null"
+            - "integer"
+            - "string"
+          format: "int32"
+        formats:
+          type:
+            - "null"
+            - "array"
+          items:
+            type: "string"
     ScheduleView:
       required:
         - "id"
@@ -14826,6 +14918,19 @@ components:
           type: "array"
           items:
             $ref: "#/components/schemas/RecipientView"
+        lastAttemptAt:
+          type:
+            - "null"
+            - "string"
+          format: "date-time"
+        lastFailureCode:
+          type:
+            - "null"
+            - "string"
+        lastFailureReason:
+          type:
+            - "null"
+            - "string"
     SourceFreshness:
       required:
         - "source"

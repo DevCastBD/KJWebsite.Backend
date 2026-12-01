@@ -495,3 +495,11 @@
 - 2026-11-29T19:23Z [claude] 106-issue-269-generic-slug-race DECISION @9fbb8fc: rename race uses the rename pre-check text; tag slug and name race on create (user confirmed)
 - 2026-11-29T19:23Z [claude] 106-issue-269-generic-slug-race PHASE PLAN->CONSTRUCT @9fbb8fc: plan approved by user
 - 2026-11-29T21:14Z [claude] 106-issue-269-generic-slug-race PHASE CONSTRUCT->WRAP-UP @9fbb8fc: tests, 18 mutations, 2 reviews, live proof done
+- 2026-11-30T04:30Z [claude] 106-issue-269-generic-slug-race SIDE-EFFECT @14e73e9: pushed branch, opened PR 273 against develop, closes 269 (user approved, not on board)
+- 2026-12-01T06:47Z [claude] 106-issue-269-generic-slug-race DONE @14e73e9: PR 273 merged (user), closes 269; follow-ups already in backlog
+- 2026-12-01T07:10Z [claude] 107-issue-270-reporting-schedules SIDE-EFFECT @69f13dc: issue 270 assigned tahmidsparrow, board Backlog to In progress (verified)
+- 2026-12-01T07:10Z [claude] 107-issue-270-reporting-schedules CREATED @69f13dc: enhancement, reporting schedule order, failure fields, update, restart
+- 2026-12-01T07:10Z [claude] 107-issue-270-reporting-schedules BRANCH @69f13dc: Feature/issue-270-reporting-schedules off origin/develop (plan approved)
+- 2026-12-01T07:10Z [claude] 107-issue-270-reporting-schedules DECISION @69f13dc: update changes day, hour and formats only, parameters stay fixed (user confirmed)
+- 2026-12-01T07:10Z [claude] 107-issue-270-reporting-schedules PHASE PLAN->CONSTRUCT @69f13dc: plan approved by user
+- 2026-12-01T09:20Z [claude] 107-issue-270-reporting-schedules PHASE CONSTRUCT->WRAP-UP @69f13dc: tests, 32 mutations, 3 reviews, live proof done
