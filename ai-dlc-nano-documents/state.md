@@ -1,14 +1,14 @@
 # AI-DLC Nano State
-- Active work item: work-items/106-issue-269-generic-slug-race
+- Active work item: work-items/107-issue-270-reporting-schedules
 - Phase: WRAP-UP
-- Branch: Feature/issue-269-generic-slug-race-409
-- Base SHA: 9fbb8fc
-- Next step: PR text from Codex, commit locally, ask before push (Closes #269)
+- Branch: Feature/issue-270-reporting-schedules
+- Base SHA: 69f13dc
+- Next step: PR text from Codex, commit locally, ask before push (Closes #270)
 - Paused work items:  (newest first)
+  - work-items/106-issue-269-generic-slug-race (DONE, PR #273 merged)
   - work-items/105-issue-268-public-project-status (DONE, PR #272 merged)
   - work-items/104-issue-244-projects-news-slug-conflict (DONE, PR #267 merged)
   - work-items/103-issue-93-data-quality (DONE, PR #266 merged)
   - work-items/102-issue-92-server-analytics (DONE, PR #265 merged)
-  - work-items/101-issue-90-reporting-engine (DONE, PR #264 merged)
 - Uncommitted code: yes
-- Last updated: 2026-11-29T21:14Z by claude
+- Last updated: 2026-12-01T09:20Z by claude

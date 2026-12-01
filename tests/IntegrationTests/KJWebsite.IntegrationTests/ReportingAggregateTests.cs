@@ -32,7 +32,16 @@ public sealed class FeedHandler : HttpMessageHandler
 public sealed class SettableTimeProvider : TimeProvider
 {
     private DateTimeOffset _now = DateTimeOffset.UtcNow;
-    public override DateTimeOffset GetUtcNow() => _now;
+    /// <summary>When above zero every read of the clock moves it on by this much, like a real clock, so two reads in one tick differ. Zero (the default) keeps it frozen.</summary>
+    public TimeSpan Tick { get; set; }
+
+    public override DateTimeOffset GetUtcNow()
+    {
+        var moment = _now;
+        _now += Tick;
+        return moment;
+    }
+
     public void Set(DateTimeOffset moment) => _now = moment;
     public void Advance(TimeSpan by) => _now += by;
 }
@@ -42,15 +51,31 @@ public sealed class CapturingMailer : IReportMailer
     public List<ReportMail> Sent { get; } = [];
     public bool Fail { get; set; }
 
-    public Task<KJWebsite.BuildingBlocks.Result> SendAsync(ReportMail mail, CancellationToken ct)
+    /// <summary>Addresses (compared case-insensitively) that are refused while every other recipient is accepted.</summary>
+    public HashSet<string> FailFor { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The code and text of a refusal; the text stands in for what a real mail server said, so a test can put an address in it.</summary>
+    public string FailCode { get; set; } = "MAIL_FAILED";
+
+    public string FailMessage { get; set; } = "mail server down";
+
+    /// <summary>Runs while a mail is being sent, like an edit made during a long tick.</summary>
+    public Func<ReportMail, Task>? WhileSending { get; set; }
+
+    public async Task<KJWebsite.BuildingBlocks.Result> SendAsync(ReportMail mail, CancellationToken ct)
     {
-        if (Fail)
+        if (WhileSending is { } during)
         {
-            return Task.FromResult(KJWebsite.BuildingBlocks.Result.Failure("MAIL_FAILED", "mail server down"));
+            await during(mail);
+        }
+
+        if (Fail || FailFor.Contains(mail.To))
+        {
+            return KJWebsite.BuildingBlocks.Result.Failure(FailCode, FailMessage);
         }
 
         Sent.Add(mail);
-        return Task.FromResult(KJWebsite.BuildingBlocks.Result.Success());
+        return KJWebsite.BuildingBlocks.Result.Success();
     }
 }
 

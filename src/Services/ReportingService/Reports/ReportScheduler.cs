@@ -78,18 +78,52 @@ public sealed record ScheduleRequest(int? DayOfMonth, int? HourUtc, string[]? Fo
 
 public sealed record RecipientRequest(string? Email);
 
-public sealed record RecipientView(string Id, string Email, string? AddedBy, DateTimeOffset AddedAt);
+public sealed record ScheduleUpdateRequest(int? DayOfMonth = null, int? HourUtc = null, string[]? Formats = null);
 
+/// <summary>The latest mail attempt to one recipient: `sent` or `failed`, and when. No error text and no mail content.</summary>
+public sealed record RecipientDelivery(string Status, DateTimeOffset At);
+
+/// <summary>`LastDelivery` is null while the recipient is pending, that is no mail has been attempted to them yet.</summary>
+public sealed record RecipientView(string Id, string Email, string? AddedBy, DateTimeOffset AddedAt, RecipientDelivery? LastDelivery = null);
+
+/// <summary>`LastAttemptAt` is the last time the scheduler tried this schedule. After a failed attempt `LastFailureCode` and `LastFailureReason` (a fixed sentence) say why; a success clears them.</summary>
 public sealed record ScheduleView(string Id, string ReportId, int DayOfMonth, int HourUtc, IReadOnlyList<string> Formats, IReadOnlyDictionary<string, string> Parameters, bool Active, DateTimeOffset NextRunAt,
-    DateTimeOffset? LastSuccessAt, int FailureCount, IReadOnlyList<RecipientView> Recipients);
+    DateTimeOffset? LastSuccessAt, int FailureCount, IReadOnlyList<RecipientView> Recipients, DateTimeOffset? LastAttemptAt = null, string? LastFailureCode = null, string? LastFailureReason = null);
 
 public sealed record ScheduleListView(IReadOnlyList<ScheduleView> Items);
 
+/// <summary>`Due` is the number of schedules that were due when the tick began. A schedule that was stopped or edited so that it is no longer due before its turn is skipped: it is in neither `Delivered` nor `Failed`.</summary>
 public sealed record DueRunResult(int Due, int Delivered, int Failed);
 
 /// <summary>
-/// Monthly delivery of saved reports. A schedule is due from its next run time until a run succeeds: a failed generation or send is logged as an alert and tried again after
-/// `RetryMinutes`, and a retry delivers only to the people who have not yet received that month's report, from the files already generated. Nothing is skipped silently.
+/// The failure shown on a schedule: a code and a fixed sentence chosen from it. The sentence is never built from an exception message, an address or mail content,
+/// so nothing a mail server said can reach a screen; the detail stays in the log and in `report_runs.Error`.
+/// </summary>
+public static class ScheduleFailure
+{
+    public const string RunFailed = "RUN_FAILED";
+    public const string MailNotConfigured = "MAIL_NOT_CONFIGURED";
+    public const string MailFailed = "MAIL_FAILED";
+
+    private const string GenerationReason = "The report could not be generated.";
+    private const string DeliveryReason = "The report could not be delivered.";
+
+    /// <summary>A mail failure: the two known mailer codes keep their code, anything else is a generic delivery failure.</summary>
+    public static (string Code, string Reason) ForDelivery(string? code) => code switch
+    {
+        MailNotConfigured => (MailNotConfigured, "No mail server is configured."),
+        MailFailed => (MailFailed, "The mail server did not accept the message."),
+        _ => (RunFailed, DeliveryReason)
+    };
+
+    /// <summary>A generation failure keeps its own code when it is one the report engine produces, otherwise it is RUN_FAILED.</summary>
+    public static (string Code, string Reason) ForGeneration(string? code) => (code is "VALIDATION_ERROR" or "FORBIDDEN" ? code : RunFailed, GenerationReason);
+}
+
+/// <summary>
+/// Monthly delivery of saved reports. A schedule is due from its next run time until a run succeeds: a failed generation or send is logged as an alert, reported on the schedule and
+/// tried again after `RetryMinutes`, and a retry delivers only to the people who have not yet received that month's report, from the files already generated. A run that was missed
+/// entirely (the worker was down across a month boundary, or the schedule was stopped and restarted) generates the period that is current when it runs.
 /// </summary>
 public sealed class ReportScheduler(ReportingDbContext db, ReportService reports, IDataProtectionProvider protection, IReportMailer mailer, IOptions<ReportOptions> options, TimeProvider clock, ILogger<ReportScheduler> logger)
 {
@@ -104,6 +138,131 @@ public sealed class ReportScheduler(ReportingDbContext db, ReportService reports
         return candidate > after ? candidate : candidate.AddMonths(1);
     }
 
+    /// <summary>Lower-cases and de-duplicates the formats; `bad` is the first one that is not csv, xlsx or pdf.</summary>
+    private static List<string> NormalizeFormats(IEnumerable<string?> requested, out string? bad)
+    {
+        var formats = requested.Select(f => (f ?? string.Empty).ToLowerInvariant()).Distinct().ToList();
+        bad = formats.FirstOrDefault(f => !ReportService.Formats.Contains(f));
+        return formats;
+    }
+
+    private static bool SameFormats(string stored, IEnumerable<string> other) => stored.Split(',').ToHashSet().SetEquals(other);
+
+    /// <summary>The report period a scheduled run covers when it is generated at `moment`: the previous calendar month, written the way the run stores its `month` parameter.</summary>
+    private static string PeriodGeneratedAt(DateTimeOffset moment)
+    {
+        var previous = moment.AddMonths(-1);
+        return $"{previous.Year:0000}-{previous.Month:00}";
+    }
+
+    /// <summary>
+    /// The next run for a schedule after an edit, a restart or a success. It is the next occurrence of the schedule's day and hour, except when that occurrence falls later in the
+    /// same calendar month as `now` and would generate the period the schedule last delivered completely (`deliveredPeriod`, kept on the schedule): then it moves one month
+    /// later, so one period is never mailed twice. A late retry delivers an older period, so it does not match and the slot later this month still runs.
+    /// </summary>
+    public static DateTimeOffset NextRunAfter(ReportScheduleEntity schedule, DateTimeOffset now, string? deliveredPeriod)
+    {
+        var next = NextRun(now, schedule.DayOfMonth, schedule.HourUtc);
+        var now0 = now.UtcDateTime;
+        return deliveredPeriod is not null && next.Year == now0.Year && next.Month == now0.Month && deliveredPeriod == PeriodGeneratedAt(next) ? next.AddMonths(1) : next;
+    }
+
+    /// <summary>The order the list shows: running schedules first, then by day, hour, creation time and id, so it never changes between calls.</summary>
+    public static IReadOnlyList<ReportScheduleEntity> Order(IEnumerable<ReportScheduleEntity> schedules) =>
+        [.. schedules.OrderByDescending(s => s.Active).ThenBy(s => s.DayOfMonth).ThenBy(s => s.HourUtc).ThenBy(s => s.CreatedAt).ThenBy(s => s.Id, StringComparer.Ordinal)];
+
+    /// <summary>
+    /// Changes the day, hour and formats of a schedule (null leaves a value alone). A schedule that is not failing is due again at the next occurrence of its new day and hour;
+    /// one that is failing keeps its pending retry, and the new day and hour apply after the next success. New formats while failing are stored; the pending retry reuses the
+    /// files if they were already generated and otherwise generates with the current formats. A request that changes nothing writes nothing.
+    /// </summary>
+    public async Task<Result<ReportScheduleEntity>> UpdateAsync(ReportScheduleEntity schedule, ScheduleUpdateRequest? request, CancellationToken ct)
+    {
+        if (request is null || (request.DayOfMonth is null && request.HourUtc is null && request.Formats is null))
+        {
+            return Result.Failure<ReportScheduleEntity>("VALIDATION_ERROR", "Send at least one of dayOfMonth, hourUtc or formats.");
+        }
+
+        if (request.DayOfMonth is not null and not (>= 1 and <= 28))
+        {
+            return Result.Failure<ReportScheduleEntity>("VALIDATION_ERROR", "dayOfMonth must be 1-28, so the report runs every month.");
+        }
+
+        if (request.HourUtc is not null and not (>= 0 and <= 23))
+        {
+            return Result.Failure<ReportScheduleEntity>("VALIDATION_ERROR", "hourUtc must be 0-23.");
+        }
+
+        List<string>? formats = null;
+        if (request.Formats is not null)
+        {
+            if (request.Formats.Length == 0)
+            {
+                return Result.Failure<ReportScheduleEntity>("VALIDATION_ERROR", "formats must name at least one of csv, xlsx or pdf.");
+            }
+
+            formats = NormalizeFormats(request.Formats, out var bad);
+            if (bad is not null)
+            {
+                return Result.Failure<ReportScheduleEntity>("VALIDATION_ERROR", $"Unknown format '{bad}'. Use csv, xlsx or pdf.");
+            }
+        }
+
+        var day = request.DayOfMonth ?? schedule.DayOfMonth;
+        var hour = request.HourUtc ?? schedule.HourUtc;
+        var windowChanged = day != schedule.DayOfMonth || hour != schedule.HourUtc;
+        var formatsChanged = formats is not null && !SameFormats(schedule.Formats, formats);
+        if (!windowChanged && !formatsChanged)
+        {
+            return Result.Success(schedule);
+        }
+
+        schedule.DayOfMonth = day;
+        schedule.HourUtc = hour;
+        if (formatsChanged)
+        {
+            schedule.Formats = string.Join(',', formats!);
+        }
+
+        // A run that is already due and has not started yet keeps its time (it runs at the next tick, and the new day and hour apply after it); only a future run moves.
+        // A future run never moves into a later calendar month than the one it is pending in, or the period it is due to cover would be skipped: it stays, and the new day and
+        // hour apply after it has run.
+        var now = clock.GetUtcNow();
+        if (schedule.FailingSince is null && windowChanged && schedule.NextRunAt > now)
+        {
+            var candidate = NextRunAfter(schedule, now, schedule.LastDeliveredPeriod);
+            var pending = schedule.NextRunAt.UtcDateTime;
+            if (candidate.Year * 12 + candidate.Month <= pending.Year * 12 + pending.Month)
+            {
+                schedule.NextRunAt = candidate;
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success(schedule);
+    }
+
+    /// <summary>
+    /// Starts a stopped schedule again: its next run is the next occurrence of its day and hour (never a past time, so it cannot fire at once for an old month) and its failure
+    /// state is cleared. A schedule that is already running is left exactly as it is.
+    /// </summary>
+    public async Task<ReportScheduleEntity> RestartAsync(ReportScheduleEntity schedule, CancellationToken ct)
+    {
+        if (schedule.Active)
+        {
+            return schedule;
+        }
+
+        schedule.Active = true;
+        schedule.NextRunAt = NextRunAfter(schedule, clock.GetUtcNow(), schedule.LastDeliveredPeriod);
+        schedule.FailureCount = 0;
+        schedule.FailingSince = null;
+        schedule.LastFailureCode = null;
+        schedule.LastFailureReason = null;
+        await db.SaveChangesAsync(ct);
+        return schedule;
+    }
+
     public async Task<Result<ReportScheduleEntity>> CreateAsync(ReportDefinitionEntity report, ScheduleRequest request, string? actor, CancellationToken ct)
     {
         if (request.DayOfMonth is not (>= 1 and <= 28))
@@ -116,8 +275,8 @@ public sealed class ReportScheduler(ReportingDbContext db, ReportService reports
             return Result.Failure<ReportScheduleEntity>("VALIDATION_ERROR", "hourUtc must be 0-23.");
         }
 
-        var formats = (request.Formats is { Length: > 0 } ? request.Formats : [ReportService.Xlsx]).Select(f => f.ToLowerInvariant()).Distinct().ToList();
-        if (formats.FirstOrDefault(f => !ReportService.Formats.Contains(f)) is { } bad)
+        var formats = NormalizeFormats(request.Formats is { Length: > 0 } ? request.Formats : [ReportService.Xlsx], out var bad);
+        if (bad is not null)
         {
             return Result.Failure<ReportScheduleEntity>("VALIDATION_ERROR", $"Unknown format '{bad}'. Use csv, xlsx or pdf.");
         }
@@ -187,9 +346,19 @@ public sealed class ReportScheduler(ReportingDbContext db, ReportService reports
 
     public async Task<ScheduleView> ViewAsync(ReportScheduleEntity s, CancellationToken ct)
     {
-        var recipients = (await db.ReportRecipients.AsNoTracking().Where(r => r.ScheduleId == s.Id && r.RemovedAt == null).ToListAsync(ct)).OrderBy(r => r.AddedAt)
-            .Select(r => new RecipientView(r.Id, Protector.Unprotect(r.EmailProtected), r.AddedBy, r.AddedAt)).ToList();
-        return new ScheduleView(s.Id, s.ReportId, s.DayOfMonth, s.HourUtc, s.Formats.Split(','), ReportTemplates.ReadParameters(s.ParametersJson), s.Active, s.NextRunAt, s.LastSuccessAt, s.FailureCount, recipients);
+        var people = (await db.ReportRecipients.AsNoTracking().Where(r => r.ScheduleId == s.Id && r.RemovedAt == null).ToListAsync(ct)).OrderBy(r => r.AddedAt).ToList();
+
+        // One query for every recipient: the newest delivery (highest id) among the runs of this schedule. Status and time only, never the error text.
+        var deliveries = await (from d in db.ReportDeliveries.AsNoTracking()
+                                join run in db.ReportRuns.AsNoTracking() on d.RunId equals run.Id
+                                where run.ScheduleId == s.Id
+                                select new { d.Id, d.RecipientId, d.Status, d.At }).ToListAsync(ct);
+        var latest = deliveries.GroupBy(d => d.RecipientId).ToDictionary(g => g.Key, g => g.MaxBy(d => d.Id)!);
+
+        var recipients = people.Select(r => new RecipientView(r.Id, Protector.Unprotect(r.EmailProtected), r.AddedBy, r.AddedAt,
+            latest.TryGetValue(r.Id, out var last) ? new RecipientDelivery(last.Status, last.At) : null)).ToList();
+        return new ScheduleView(s.Id, s.ReportId, s.DayOfMonth, s.HourUtc, s.Formats.Split(','), ReportTemplates.ReadParameters(s.ParametersJson), s.Active, s.NextRunAt, s.LastSuccessAt, s.FailureCount, recipients,
+            s.LastAttemptAt, s.LastFailureCode, s.LastFailureReason);
     }
 
     public async Task<DueRunResult> RunDueAsync(CancellationToken ct)
@@ -199,6 +368,13 @@ public sealed class ReportScheduler(ReportingDbContext db, ReportService reports
         int delivered = 0, failed = 0;
         foreach (var schedule in due)
         {
+            // An edit or stop made since the list was read may have changed this schedule: read it again and skip it if it is no longer active or due.
+            await ReloadAsync(schedule, ct);
+            if (!schedule.Active || schedule.NextRunAt > now)
+            {
+                continue;
+            }
+
             if (await ExecuteAsync(schedule, ct))
             {
                 delivered++;
@@ -218,6 +394,10 @@ public sealed class ReportScheduler(ReportingDbContext db, ReportService reports
         var report = await db.ReportDefinitions.FirstAsync(r => r.Id == schedule.ReportId, ct);
         var failingSince = schedule.FailingSince ?? now;
         var reason = string.Empty;
+        string? generationCode = null;
+
+        // The window is fixed when the schedule or the report names it; otherwise each run covers the previous month, the period current when it runs.
+        var fixedWindow = ReportTemplates.ReadParameters(schedule.ParametersJson).Keys.Concat(ReportTemplates.ReadParameters(report.ParametersJson).Keys).Any(k => k is "month" or "from" or "to" or "months");
 
         // A previous tick may have generated the files and failed only at the send: reuse them, so a retry never makes a second, different report for the same month.
         var run = (await db.ReportRuns.Where(r => r.ScheduleId == schedule.Id && r.Status == RunStatuses.Succeeded).ToListAsync(ct)).Where(r => r.StartedAt >= failingSince).OrderByDescending(r => r.StartedAt).FirstOrDefault();
@@ -231,10 +411,9 @@ public sealed class ReportScheduler(ReportingDbContext db, ReportService reports
         {
             var defaults = ReportTemplates.ReadParameters(schedule.ParametersJson);
             var merged = ReportTemplates.ReadParameters(report.ParametersJson);
-            if (!defaults.Keys.Concat(merged.Keys).Any(k => k is "month" or "from" or "to" or "months"))
+            if (!fixedWindow)
             {
-                var previous = now.AddMonths(-1);
-                defaults["month"] = $"{previous.Year:0000}-{previous.Month:00}";
+                defaults["month"] = PeriodGeneratedAt(now);
             }
 
             var made = await reports.RunAsync(report, null, schedule.Formats.Split(','), RunTriggers.Schedule, schedule.Id, defaults, null, ct);
@@ -247,6 +426,7 @@ public sealed class ReportScheduler(ReportingDbContext db, ReportService reports
             else
             {
                 reason = made.Error!.Message;
+                generationCode = made.Error.Code;
                 if (attempt < attempts && options.Value.RetryDelaySeconds > 0)
                 {
                     await Task.Delay(TimeSpan.FromSeconds(options.Value.RetryDelaySeconds), clock, ct);
@@ -254,39 +434,73 @@ public sealed class ReportScheduler(ReportingDbContext db, ReportService reports
             }
         }
 
+        var failure = ScheduleFailure.ForGeneration(generationCode);
         if (run is not null)
         {
-            reason = await DeliverAsync(schedule, report, run, ct);
+            var delivery = await DeliverAsync(schedule, report, run, ct);
+            reason = delivery.Reasons;
+            failure = ScheduleFailure.ForDelivery(delivery.Code);
         }
 
+        // The tick above can take minutes (generation, retry delays, SMTP) while someone edits or stops the schedule. Read the schedule again before recording the outcome, so that
+        // edit is kept and the next run is worked out from the current day and hour. The outcome itself comes from the locals above, which the reload does not touch.
+        await ReloadAsync(schedule, ct);
+        schedule.LastAttemptAt = now;
         if (reason.Length == 0)
         {
             schedule.LastSuccessAt = now;
             schedule.FailureCount = 0;
             schedule.FailingSince = null;
-            schedule.NextRunAt = NextRun(now, schedule.DayOfMonth, schedule.HourUtc);
+            schedule.LastFailureCode = null;
+            schedule.LastFailureReason = null;
+
+            // Remember the period this delivery completed (only when the scheduler chose it), then work out the next run so it never lands on the same period again.
+            schedule.LastDeliveredPeriod = fixedWindow || run is null ? null : ReportTemplates.ReadParameters(run.ParametersJson).GetValueOrDefault("month");
+            schedule.NextRunAt = NextRunAfter(schedule, now, schedule.LastDeliveredPeriod);
             await db.SaveChangesAsync(ct);
             return true;
         }
 
         schedule.FailureCount++;
+
         schedule.FailingSince = failingSince;
+        schedule.LastFailureCode = failure.Code;
+        schedule.LastFailureReason = failure.Reason;
         schedule.NextRunAt = now.AddMinutes(Math.Max(1, options.Value.RetryMinutes));
         await db.SaveChangesAsync(ct);
         DeliveryFailed(logger, schedule.Id, reason, null);
         return false;
     }
 
-    /// <summary>Mails the run to every active recipient who has not been sent it yet. Returns "" when everyone has it, otherwise why not.</summary>
-    private async Task<string> DeliverAsync(ReportScheduleEntity schedule, ReportDefinitionEntity report, ReportRunEntity run, CancellationToken ct)
+    /// <summary>
+    /// Re-reads the schedule row. A generation that failed with an exception clears the context's change tracker, which detaches the schedule, so it is attached again first;
+    /// without that the outcome would be written to an entity the context no longer watches.
+    /// </summary>
+    private async Task ReloadAsync(ReportScheduleEntity schedule, CancellationToken ct)
     {
-        var recipients = await db.ReportRecipients.Where(r => r.ScheduleId == schedule.Id && r.RemovedAt == null).ToListAsync(ct);
+        var entry = db.Entry(schedule);
+        if (entry.State == EntityState.Detached)
+        {
+            entry = db.ReportSchedules.Attach(schedule);
+        }
+
+        await entry.ReloadAsync(ct);
+    }
+
+    /// <summary>
+    /// Mails the run to every active recipient who has not been sent it yet. `Reasons` is "" when everyone has it, otherwise why not (for the log). `Code` is the code of the first
+    /// recipient, in the order they were added, whose mail failed; null when nothing failed.
+    /// </summary>
+    private async Task<(string Reasons, string? Code)> DeliverAsync(ReportScheduleEntity schedule, ReportDefinitionEntity report, ReportRunEntity run, CancellationToken ct)
+    {
+        var recipients = (await db.ReportRecipients.Where(r => r.ScheduleId == schedule.Id && r.RemovedAt == null).ToListAsync(ct)).OrderBy(r => r.AddedAt).ThenBy(r => r.Id, StringComparer.Ordinal).ToList();
         var already = (await db.ReportDeliveries.Where(d => d.RunId == run.Id && d.Status == DeliveryStatuses.Sent).Select(d => d.RecipientId).ToListAsync(ct)).ToHashSet();
         var files = await db.ReportFiles.AsNoTracking().Where(f => f.RunId == run.Id).ToListAsync(ct);
         var attachments = files.Select(f => new ReportAttachment(f.FileName, f.ContentType, f.Content)).ToList();
         var parameters = ReportTemplates.ReadParameters(run.ParametersJson);
         var period = parameters.GetValueOrDefault("month") ?? $"{parameters.GetValueOrDefault("from")} to {parameters.GetValueOrDefault("to")}".Trim();
         var problems = new List<string>();
+        string? firstCode = null;
         foreach (var recipient in recipients.Where(r => !already.Contains(r.Id)))
         {
             var mail = new ReportMail(Protector.Unprotect(recipient.EmailProtected), $"{report.Name} ({period})", $"The {report.Name} report for {period} is attached.\n\nGenerated {clock.GetUtcNow():yyyy-MM-dd HH:mm} UTC.", attachments);
@@ -295,11 +509,12 @@ public sealed class ReportScheduler(ReportingDbContext db, ReportService reports
             if (!sent.IsSuccess)
             {
                 problems.Add($"{recipient.Id}: {sent.Error!.Message}");
+                firstCode ??= sent.Error.Code;
             }
         }
 
         await db.SaveChangesAsync(ct);
-        return string.Join("; ", problems);
+        return (string.Join("; ", problems), firstCode);
     }
 }
 

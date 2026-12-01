@@ -134,16 +134,47 @@ public static class ReportEndpoints
                 return Fail(context, report.Error!);
             }
 
+            // Ordered in memory: SQLite cannot ORDER BY a DateTimeOffset, and the order is part of the contract.
             var views = new List<ScheduleView>();
-            foreach (var schedule in await db.ReportSchedules.AsNoTracking().Where(s => s.ReportId == id).ToListAsync(ct))
+            foreach (var schedule in ReportScheduler.Order(await db.ReportSchedules.AsNoTracking().Where(s => s.ReportId == id).ToListAsync(ct)))
             {
                 views.Add(await scheduler.ViewAsync(schedule, ct));
             }
 
             return Results.Ok(new ScheduleListView(views));
         })
-        .WithName("ListReportSchedules").WithSummary("A report's schedules with their recipients")
+        .WithName("ListReportSchedules").WithSummary("A report's schedules with their recipients, in a fixed order")
+        .WithDescription("Ordered running schedules first (stopped ones last), then by `dayOfMonth`, `hourUtc`, creation time and id, so the order is the same on every call. Each schedule carries `lastAttemptAt` and, after a failed attempt, `lastFailureCode` and `lastFailureReason` (a fixed sentence, never server text); each recipient carries `lastDelivery` (`sent` or `failed`, with its time), which is null while no mail has been attempted to them. Requires `reporting.manage`.")
         .WithTags("Schedules").Produces<ScheduleListView>().RequirePermission(Permissions.ReportingManage);
+
+        app.MapMethods($"{Route}/report-schedules/{{id}}", ["PATCH"], async (HttpContext context, ReportingDbContext db, ReportService reports, ReportScheduler scheduler, string id, ScheduleUpdateRequest? payload, CancellationToken ct) =>
+        {
+            var (schedule, refusal) = await FindActive(db, reports, context, id, ct);
+            if (schedule is null)
+            {
+                return refusal!;
+            }
+
+            var changed = await scheduler.UpdateAsync(schedule, payload, ct);
+            return changed.IsSuccess ? Results.Ok(await scheduler.ViewAsync(changed.Value!, ct)) : Fail(context, changed.Error!);
+        })
+        .WithName("UpdateReportSchedule").WithSummary("Change a schedule's day, hour or formats")
+        .WithDescription("`{dayOfMonth? (1-28), hourUtc? (0-23), formats? (csv, xlsx, pdf)}`: send at least one, a missing or null value stays as it is, and `formats` cannot be empty. Parameters cannot be changed (stop the schedule and create another). A running schedule that is not failing is due at the next occurrence of its new day and hour, one month later if the new slot is later this month and would generate the period the schedule last delivered completely (remembered on the schedule, not shown), so a period is never mailed twice. A run that is already due and has not started keeps its time, and an edit never moves the pending run into a later calendar month than the one it is pending in, so no period is skipped. One that is failing keeps its pending retry and uses the new day and hour after the next success; new formats are stored too, and the pending retry reuses the files if they were already generated, otherwise it generates with the current formats. A stopped schedule stays stopped (see restart). A request that changes nothing changes nothing. Needs the same access as creating a schedule (`reporting.manage`, and `finance.view` for a financial report); `reporting.recipients` is not needed. 422 `ARCHIVED` when the report is archived. Returns the schedule.")
+        .WithTags("Schedules").Produces<ScheduleView>().RequirePermission(Permissions.ReportingManage);
+
+        app.MapPost($"{Route}/report-schedules/{{id}}/restart", async (HttpContext context, ReportingDbContext db, ReportService reports, ReportScheduler scheduler, string id, CancellationToken ct) =>
+        {
+            var (schedule, refusal) = await FindActive(db, reports, context, id, ct);
+            if (schedule is null)
+            {
+                return refusal!;
+            }
+
+            return Results.Ok(await scheduler.ViewAsync(await scheduler.RestartAsync(schedule, ct), ct));
+        })
+        .WithName("RestartReportSchedule").WithSummary("Start a stopped schedule again")
+        .WithDescription("No body. The schedule becomes active, its next run is the next occurrence of its day and hour (never a time in the past, so it does not fire at once for an old month, and one month later if the slot would generate the period last delivered completely; periods that passed while it was stopped are skipped, and a period delivered only in part is generated and mailed again to everyone), and its failure count, failing period and last failure are cleared. A schedule that is already running is returned unchanged. Same access as updating a schedule; 422 `ARCHIVED` when the report is archived. Returns the schedule.")
+        .WithTags("Schedules").Produces<ScheduleView>().RequirePermission(Permissions.ReportingManage);
 
         app.MapDelete($"{Route}/report-schedules/{{id}}", async (HttpContext context, ReportingDbContext db, ReportService reports, string id, CancellationToken ct) =>
         {
@@ -164,6 +195,7 @@ public static class ReportEndpoints
             return Results.NoContent();
         })
         .WithName("StopReportSchedule").WithSummary("Stop a schedule")
+        .WithDescription("The schedule stops running; it can be edited while stopped and started again with the restart operation, unless its report is archived. Requires `reporting.manage`.")
         .WithTags("Schedules").RequirePermission(Permissions.ReportingManage);
 
         app.MapPost($"{Route}/report-schedules/{{id}}/recipients", async (HttpContext context, ReportingDbContext db, ReportService reports, ReportScheduler scheduler, string id, RecipientRequest payload, CancellationToken ct) =>
@@ -211,6 +243,25 @@ public static class ReportEndpoints
     {
         var schedule = await db.ReportSchedules.FirstOrDefaultAsync(s => s.Id == scheduleId, ct);
         return schedule is null ? (null, null) : (schedule, await reports.GetAsync(schedule.ReportId, MayHandleFinance(context), ct));
+    }
+
+    /// <summary>The gate for changing a schedule, the same as creating one: the schedule must exist, its report must be visible to the caller (a financial report needs `finance.view`) and not archived.</summary>
+    private static async Task<(ReportScheduleEntity? Schedule, IResult? Refusal)> FindActive(ReportingDbContext db, ReportService reports, HttpContext context, string scheduleId, CancellationToken ct)
+    {
+        var (schedule, report) = await Find(db, reports, context, scheduleId, ct);
+        if (schedule is null || report is null)
+        {
+            return (null, ApiError.Create(context, StatusCodes.Status404NotFound, "NOT_FOUND", "No such schedule."));
+        }
+
+        if (!report.IsSuccess)
+        {
+            return (null, Fail(context, report.Error!));
+        }
+
+        return report.Value!.ArchivedAt is not null
+            ? (null, ApiError.Create(context, StatusCodes.Status422UnprocessableEntity, "ARCHIVED", "The report is archived, so its schedules cannot be changed."))
+            : (schedule, null);
     }
 
     private static bool MayHandleFinance(HttpContext context) => context.User.HasClaim(KjClaims.Permission, Permissions.FinanceView);

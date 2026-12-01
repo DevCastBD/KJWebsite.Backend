@@ -118,6 +118,9 @@ public sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> opti
             e.Property(x => x.Formats).HasMaxLength(32).IsRequired();
             e.Property(x => x.ParametersJson).HasMaxLength(2000).IsRequired();
             e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.Property(x => x.LastFailureCode).HasMaxLength(40);
+            e.Property(x => x.LastFailureReason).HasMaxLength(200);
+            e.Property(x => x.LastDeliveredPeriod).HasMaxLength(16);
             e.HasIndex(x => new { x.Active, x.NextRunAt });
         });
 
