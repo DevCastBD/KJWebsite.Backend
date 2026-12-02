@@ -80,6 +80,7 @@ public sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> opti
             e.Property(x => x.Template).HasMaxLength(40).IsRequired();
             e.Property(x => x.ParametersJson).HasMaxLength(2000).IsRequired();
             e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.Property(x => x.CreatedByName).HasMaxLength(254);
         });
 
         modelBuilder.Entity<ReportRunEntity>(e =>

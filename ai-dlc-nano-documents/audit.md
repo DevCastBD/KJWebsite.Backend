@@ -503,3 +503,14 @@
 - 2026-12-01T07:10Z [claude] 107-issue-270-reporting-schedules DECISION @69f13dc: update changes day, hour and formats only, parameters stay fixed (user confirmed)
 - 2026-12-01T07:10Z [claude] 107-issue-270-reporting-schedules PHASE PLAN->CONSTRUCT @69f13dc: plan approved by user
 - 2026-12-01T09:20Z [claude] 107-issue-270-reporting-schedules PHASE CONSTRUCT->WRAP-UP @69f13dc: tests, 32 mutations, 3 reviews, live proof done
+- 2026-12-01T10:05Z [claude] 107-issue-270-reporting-schedules SIDE-EFFECT @f3ccc85: pushed branch, opened PR 274 against develop, closes 270 (user approved, not on board)
+- 2026-12-01T10:38Z [claude] 107-issue-270-reporting-schedules DONE @f3ccc85: PR 274 merged (user), closes 270; follow-ups already in backlog
+- 2026-12-01T10:38Z [claude] 108-issue-271-reporting-gaps SIDE-EFFECT @315f26f: issue 271 assigned tahmidsparrow, board Backlog to In progress (verified)
+- 2026-12-01T10:38Z [claude] 108-issue-271-reporting-gaps CREATED @315f26f: bug, Bengali file names, metric check at save, createdByName
+- 2026-12-01T10:38Z [claude] 108-issue-271-reporting-gaps BRANCH @315f26f: Feature/issue-271-reporting-gaps off origin/develop (plan approved)
+- 2026-12-01T10:38Z [claude] 108-issue-271-reporting-gaps DECISION @315f26f: createdByName from name claim else email; metric check static list plus warehouse (user confirmed)
+- 2026-12-01T10:38Z [claude] 108-issue-271-reporting-gaps PHASE PLAN->CONSTRUCT @315f26f: plan approved by user
+- 2026-12-02T09:24Z [claude] 108-issue-271-reporting-gaps REVISED @315f26f: finance-prefixed metric without finance.view is always 403 (review: status code leaked names)
+- 2026-12-02T10:09Z [claude] 108-issue-271-reporting-gaps PHASE CONSTRUCT->WRAP-UP @315f26f: tests, 26 mutations, 2 reviews, live proof (API and browser) done
+- 2026-12-02T10:09Z [claude] 108-issue-271-reporting-gaps DECISION @315f26f: live check ran the old 388 browser spec by mistake: it made and deleted 2 test roles, checker restored to ContentEditor
+- 2026-12-02T10:24Z [claude] 108-issue-271-reporting-gaps DECISION @315f26f: Codex CLI missing on this machine; user approved a one-off exception: Claude writes the PR text, no doc wording pass

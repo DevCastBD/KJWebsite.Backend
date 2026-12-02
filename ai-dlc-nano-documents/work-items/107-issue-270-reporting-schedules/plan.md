@@ -1,6 +1,6 @@
-<!-- phase: WRAP-UP | branch: Feature/issue-270-reporting-schedules | tasks: 7/8
+<!-- phase: DONE | branch: Feature/issue-270-reporting-schedules | tasks: 8/8
      base: 69f13dc | updated: 2026-12-01
-     next: PR text (Codex), commit locally, ask before push -->
+     next: none, merged -->
 # Plan: reporting schedules order, failure details, update and restart (#270)
 ## Tasks
 - [x] List order stated and applied (Active, day, hour, CreatedAt, Id, in memory)
@@ -10,7 +10,7 @@
 - [x] Tick reloads the schedule before recording its outcome (edit during a tick not overwritten)
 - [x] Tests, Reporting Postgres migration test, docs, openapi.v1.yaml
 - [x] Full suite on Postgres, format, exporter verify, mutations, independent review, live proof
-- [ ] PR text (Codex), commit locally, ask before push
+- [x] PR text (Codex), commit locally, push and PR 274 (user approved)
 ## Tests
 - High blast radius (scheduler state, permissions, migration): dotnet test, format, mutations, live.
 ## Files

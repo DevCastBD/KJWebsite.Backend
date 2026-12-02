@@ -123,7 +123,7 @@ public sealed class PostgreSqlMigrationTests
     }
 
     [RequiresPostgresFact]
-    public async Task ReportingMigrationsApplyToAFreshDatabaseAndAddTheScheduleDeliveryColumnsWithoutTouchingExistingRows()
+    public async Task ReportingMigrationsApplyToAFreshDatabaseAndAddTheScheduleDeliveryColumnsAndTheCreatorNameWithoutTouchingExistingRows()
     {
         var databaseName = await TestPostgres.CreateUniqueDatabaseAsync("reporting_migration_test");
         var connectionString = TestPostgres.ConnectionStringFor(databaseName);
@@ -140,11 +140,16 @@ public sealed class PostgreSqlMigrationTests
                 INSERT INTO reporting.report_schedules ("Id","ReportId","DayOfMonth","HourUtc","Formats","ParametersJson","Active","NextRunAt","FailureCount","CreatedAt")
                 VALUES ('sch_old','rpt_old',5,4,'xlsx','{}',true,now(),2,now());
                 """);
+            await Execute(connectionString, """
+                INSERT INTO reporting.report_definitions ("Id","Name","Template","ParametersJson","Sensitive","CreatedBy","CreatedAt")
+                VALUES ('rpt_old','Old report','impact-summary','{}',false,'usr_old',now());
+                """);
+            (await Scalar(connectionString, "SELECT count(*) FROM information_schema.columns WHERE table_schema='reporting' AND table_name='report_definitions' AND column_name='CreatedByName'")).Should().Be(0);
             (await Scalar(connectionString, "SELECT count(*) FROM information_schema.columns WHERE table_schema='reporting' AND table_name='report_schedules' AND column_name IN ('LastAttemptAt','LastFailureCode','LastFailureReason','LastDeliveredPeriod')")).Should().Be(0);
 
             await migrator.MigrateAsync();
 
-            db.Database.GetAppliedMigrations().Should().HaveCount(5).And.Contain(m => m.EndsWith("AddScheduleDeliveryFields", StringComparison.Ordinal));
+            db.Database.GetAppliedMigrations().Should().HaveCount(6).And.Contain(m => m.EndsWith("AddScheduleDeliveryFields", StringComparison.Ordinal)).And.Contain(m => m.EndsWith("AddReportCreatedByName", StringComparison.Ordinal));
             db.Database.GetPendingMigrations().Should().BeEmpty();
             db.Database.HasPendingModelChanges().Should().BeFalse("the snapshot must match the model");
             (await TableExists(connectionString, "reporting", "report_schedules")).Should().BeTrue();
@@ -157,6 +162,11 @@ public sealed class PostgreSqlMigrationTests
                     (column_name='LastDeliveredPeriod' AND data_type='character varying' AND character_maximum_length=16))
                 """)).Should().Be(4);
             (await Scalar(connectionString, """SELECT count(*) FROM reporting.report_schedules WHERE "Id"='sch_old' AND "FailureCount"=2 AND "LastAttemptAt" IS NULL AND "LastFailureCode" IS NULL AND "LastFailureReason" IS NULL AND "LastDeliveredPeriod" IS NULL""")).Should().Be(1);
+            (await Scalar(connectionString, """
+                SELECT count(*) FROM information_schema.columns WHERE table_schema='reporting' AND table_name='report_definitions' AND column_name='CreatedByName'
+                AND is_nullable='YES' AND data_type='character varying' AND character_maximum_length=254
+                """)).Should().Be(1);
+            (await Scalar(connectionString, """SELECT count(*) FROM reporting.report_definitions WHERE "Id"='rpt_old' AND "CreatedBy"='usr_old' AND "Name"='Old report' AND "CreatedByName" IS NULL""")).Should().Be(1);
         }
         finally
         {

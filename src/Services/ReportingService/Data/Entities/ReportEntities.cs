@@ -12,6 +12,10 @@ public sealed class ReportDefinitionEntity
     public bool Sensitive { get; set; }
 
     public string? CreatedBy { get; set; }
+
+    /// <summary>A label for the creator captured when the report was saved (the token's name claim, else its email); null for older reports. Not written to the audit log.</summary>
+    public string? CreatedByName { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? ArchivedAt { get; set; }
 }

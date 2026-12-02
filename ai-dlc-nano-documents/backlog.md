@@ -1,4 +1,7 @@
 # Backlog
+- [2026-12-02] reporting: GET /aggregates returns finance metric values with only reporting.view; check intent (found: 108)
+- [2026-12-02] reporting: a 2000+ char parameter overflows ParametersJson varchar(2000), 500 on Postgres (found: 108)
+- [2026-12-02] reporting: metric not checked on run overrides and schedule create, which does not call Resolve (found: 108)
 - [2026-12-01] reporting: a late run generates the period of the run time, not its slot (found: 107)
 - [2026-12-01] reporting: one failing schedule ends the whole tick; PATCH or restart racing a tick has no token (found: 107)
 - [2026-12-01] reporting: partly delivered period is mailed again after stop, edit and restart (found: 107)
@@ -10,7 +13,6 @@
 - [2026-11-29] sponsorship: ProjectCatalogue asks limit=100, so programme names are cut past 100 projects (found: 105)
 - [2026-11-29] frontend: mock handlers/content.ts and openapi copy still document public status=all (found: 105)
 - [2026-11-29] api-contract: openapi.v1.yaml lists only 200 for the project and news POSTs, no Produces metadata (found: 104)
-- [2026-11-29] reporting: file name slug drops non-Latin letters, unknown metric key saves, createdBy is an id (found: FE 183)
 - [2026-11-21] backend/docs: MASTER_PLAN section 1 (service table, Four services, do-not-deploy note) still describes P0 (found: 081)
 - [2026-11-24] content: projects and news POST still overwrite or revive an existing slug; Conflict returns 201 null body (found: 082-issue-242)
 - [2026-11-24] content: same-slug create or rename race ends in a 500 DbUpdateException, not 409 SLUG_TAKEN (found: 082-issue-242)
