@@ -9181,7 +9181,7 @@ paths:
       tags:
         - "Reports"
       summary: "Save a report definition"
-      description: "\u0060{name, template, parameters?}\u0060. A financial template (or a series over a finance metric) also needs \u0060finance.view\u0060. Requires \u0060reporting.manage\u0060."
+      description: "\u0060{name, template, parameters?}\u0060. A financial template (or a series over a finance metric) also needs \u0060finance.view\u0060. For \u0060aggregate-series\u0060 the \u0060metric\u0060 parameter is trimmed and must be a metric the warehouse knows (one the services report, or one already in the warehouse); a name with a finance prefix from a caller without \u0060finance.view\u0060 is always a 403, known or not, and an unknown name otherwise is a 400 \u0060VALIDATION_ERROR\u0060 whose message starts with \u0060metric\u0060 and lists no names. The report keeps \u0060createdBy\u0060 (the user id) and \u0060createdByName\u0060 (the token\u0027s \u0060name\u0060 claim, else its email, captured now; null when the token has neither). Requires \u0060reporting.manage\u0060."
       operationId: "SaveReport"
       requestBody:
         content:
@@ -9295,7 +9295,7 @@ paths:
       tags:
         - "Reports"
       summary: "Download one export of a run"
-      description: "The stored bytes, the same every time. Financial reports need \u0060finance.view\u0060 as well. Requires \u0060reporting.view\u0060."
+      description: "The stored bytes, the same every time. The file name is the stored \u0060fileName\u0060 of the run (the report name in its own script, for example Bengali, plus the period); a non-ASCII name is sent as \u0060filename*=UTF-8\u0027\u0027...\u0060 with an ASCII fallback. Financial reports need \u0060finance.view\u0060 as well. Requires \u0060reporting.view\u0060."
       operationId: "DownloadReportFile"
       parameters:
         -
@@ -14652,6 +14652,10 @@ components:
             - "string"
         archived:
           type: "boolean"
+        createdByName:
+          type:
+            - "null"
+            - "string"
     ReportFileView:
       required:
         - "format"

@@ -47,6 +47,17 @@ public sealed class NotConfiguredReportMailer : IReportMailer
 /// <summary>Sends through the SMTP server named in `Reporting:Smtp` (Host, Port, UseSsl, User, Password, From).</summary>
 public sealed class SmtpReportMailer(IConfiguration configuration) : IReportMailer
 {
+    /// <summary>
+    /// The attachment as it is sent. The file name stays Unicode. .NET already encodes the content-type name as UTF-8 (NameEncoding is set only to make that explicit); what makes the
+    /// Content-Disposition header carry the name at all is setting ContentDisposition.FileName, which the constructor leaves empty.
+    /// </summary>
+    public static Attachment BuildAttachment(ReportAttachment attachment)
+    {
+        var built = new Attachment(new MemoryStream(attachment.Content), attachment.FileName, attachment.ContentType) { NameEncoding = Encoding.UTF8 };
+        built.ContentDisposition!.FileName = attachment.FileName;
+        return built;
+    }
+
     public async Task<Result> SendAsync(ReportMail mail, CancellationToken ct)
     {
         var section = configuration.GetSection("Reporting:Smtp");
@@ -55,7 +66,7 @@ public sealed class SmtpReportMailer(IConfiguration configuration) : IReportMail
             using var message = new MailMessage(section["From"] ?? "reports@localhost", mail.To, mail.Subject, mail.Body) { BodyEncoding = Encoding.UTF8, SubjectEncoding = Encoding.UTF8 };
             foreach (var attachment in mail.Attachments)
             {
-                message.Attachments.Add(new Attachment(new MemoryStream(attachment.Content), attachment.FileName, attachment.ContentType));
+                message.Attachments.Add(BuildAttachment(attachment));
             }
 
             using var client = new SmtpClient(section["Host"], section.GetValue("Port", 587)) { EnableSsl = section.GetValue("UseSsl", true) };

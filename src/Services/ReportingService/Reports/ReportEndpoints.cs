@@ -11,6 +11,9 @@ public static class ReportEndpoints
 {
     private const string Route = "/api/v1/admin/reporting";
 
+    /// <summary>The display-name claim. Access tokens do not carry one today, so the email is the label in practice.</summary>
+    private const string NameClaim = "name";
+
     public static void MapReports(this IEndpointRouteBuilder app)
     {
         app.MapGet($"{Route}/report-templates", () => Results.Ok(new ReportTemplateListView([.. ReportTemplates.Catalog.Select(t => new ReportTemplateView(t.Key, t.Value, [.. ReportTemplates.Parameters.Order(StringComparer.Ordinal)]))])))
@@ -26,11 +29,13 @@ public static class ReportEndpoints
 
         app.MapPost($"{Route}/reports", async (HttpContext context, ReportService reports, ReportCreateRequest payload, CancellationToken ct) =>
         {
-            var made = await reports.CreateAsync(payload, context.User.FindFirstValue(KjClaims.Subject), MayHandleFinance(context), ct);
+            var name = context.User.FindFirstValue(NameClaim);
+            var label = string.IsNullOrWhiteSpace(name) ? context.User.FindFirstValue(KjClaims.Email) : name;
+            var made = await reports.CreateAsync(payload, context.User.FindFirstValue(KjClaims.Subject), label, MayHandleFinance(context), ct);
             return made.IsSuccess ? Results.Created($"{Route}/reports/{made.Value!.Id}", ReportService.View(made.Value)) : Fail(context, made.Error!);
         })
         .WithName("SaveReport").WithSummary("Save a report definition")
-        .WithDescription("`{name, template, parameters?}`. A financial template (or a series over a finance metric) also needs `finance.view`. Requires `reporting.manage`.")
+        .WithDescription("`{name, template, parameters?}`. A financial template (or a series over a finance metric) also needs `finance.view`. For `aggregate-series` the `metric` parameter is trimmed and must be a metric the warehouse knows (one the services report, or one already in the warehouse); a name with a finance prefix from a caller without `finance.view` is always a 403, known or not, and an unknown name otherwise is a 400 `VALIDATION_ERROR` whose message starts with `metric` and lists no names. The report keeps `createdBy` (the user id) and `createdByName` (the token's `name` claim, else its email, captured now; null when the token has neither). Requires `reporting.manage`.")
         .WithTags("Reports").Produces<ReportDefinitionView>(StatusCodes.Status201Created).RequirePermission(Permissions.ReportingManage);
 
         app.MapGet($"{Route}/reports/{{id}}", async (HttpContext context, ReportService reports, string id, CancellationToken ct) =>
@@ -103,7 +108,7 @@ public static class ReportEndpoints
             return file is null ? ApiError.Create(context, StatusCodes.Status404NotFound, "NOT_FOUND", "No such file.") : Results.File(file.Content, file.ContentType, file.FileName);
         })
         .WithName("DownloadReportFile").WithSummary("Download one export of a run")
-        .WithDescription("The stored bytes, the same every time. Financial reports need `finance.view` as well. Requires `reporting.view`.")
+        .WithDescription("The stored bytes, the same every time. The file name is the stored `fileName` of the run (the report name in its own script, for example Bengali, plus the period); a non-ASCII name is sent as `filename*=UTF-8''...` with an ASCII fallback. Financial reports need `finance.view` as well. Requires `reporting.view`.")
         .WithTags("Reports").Produces<byte[]>(contentType: "application/octet-stream").RequirePermission(Permissions.ReportingView);
 
         app.MapPost($"{Route}/reports/{{id}}/schedules", async (HttpContext context, ReportService reports, ReportScheduler scheduler, string id, ScheduleRequest payload, CancellationToken ct) =>

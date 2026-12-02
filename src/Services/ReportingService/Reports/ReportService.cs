@@ -13,7 +13,7 @@ public sealed record ReportCreateRequest(string? Name, string? Template, Diction
 
 public sealed record ReportRunRequest(Dictionary<string, string>? Parameters, string[]? Formats);
 
-public sealed record ReportDefinitionView(string Id, string Name, string Template, bool Sensitive, IReadOnlyDictionary<string, string> Parameters, DateTimeOffset CreatedAt, string? CreatedBy, bool Archived);
+public sealed record ReportDefinitionView(string Id, string Name, string Template, bool Sensitive, IReadOnlyDictionary<string, string> Parameters, DateTimeOffset CreatedAt, string? CreatedBy, bool Archived, string? CreatedByName = null);
 
 public sealed record ReportFileView(string Format, string FileName, string ContentType, long Bytes, string Sha256, string Url);
 
@@ -36,13 +36,18 @@ public sealed class ReportService(ReportingDbContext db, ReportTemplates templat
     public const string Pdf = "pdf";
     public static readonly IReadOnlyList<string> Formats = [Csv, Xlsx, Pdf];
 
+    /// <summary>The name part of a file name, in UTF-8 bytes: with `-yyyy-MM-dd-yyyy-MM-dd.xlsx` (27 bytes) the whole name stays under 200 characters and 255 bytes.</summary>
+    public const int FileStemMaxBytes = 150;
+
+    private const int MaxLabel = 254;
+
     private static readonly Action<ILogger, string, string, Exception?> RunFailed = LoggerMessage.Define<string, string>(
         LogLevel.Error, new EventId(40, nameof(RunFailed)), "ALERT: report run {RunId} failed: {Reason}");
 
     public static ReportDefinitionView View(ReportDefinitionEntity e) =>
-        new(e.Id, e.Name, e.Template, e.Sensitive, ReportTemplates.ReadParameters(e.ParametersJson), e.CreatedAt, e.CreatedBy, e.ArchivedAt is not null);
+        new(e.Id, e.Name, e.Template, e.Sensitive, ReportTemplates.ReadParameters(e.ParametersJson), e.CreatedAt, e.CreatedBy, e.ArchivedAt is not null, e.CreatedByName);
 
-    public async Task<Result<ReportDefinitionEntity>> CreateAsync(ReportCreateRequest request, string? actor, bool mayHandleFinance, CancellationToken ct)
+    public async Task<Result<ReportDefinitionEntity>> CreateAsync(ReportCreateRequest request, string? actor, string? actorName, bool mayHandleFinance, CancellationToken ct)
     {
         var name = request.Name?.Trim();
         if (string.IsNullOrEmpty(name) || name.Length > 120)
@@ -55,7 +60,7 @@ public sealed class ReportService(ReportingDbContext db, ReportTemplates templat
             return Result.Failure<ReportDefinitionEntity>("VALIDATION_ERROR", $"template must be one of: {string.Join(", ", ReportTemplates.Catalog.Keys)}.");
         }
 
-        var parameters = request.Parameters ?? [];
+        var parameters = new Dictionary<string, string>(request.Parameters ?? [], StringComparer.Ordinal);
         var window = templates.Resolve(parameters);
         if (!window.IsSuccess)
         {
@@ -67,7 +72,25 @@ public sealed class ReportService(ReportingDbContext db, ReportTemplates templat
             return Result.Failure<ReportDefinitionEntity>("VALIDATION_ERROR", "The aggregate-series template needs a metric parameter.");
         }
 
-        var sensitive = ReportTemplates.IsSensitive(request.Template, window.Value!.Metric);
+        var metric = window.Value!.Metric;
+        if (request.Template == ReportTemplates.AggregateSeries)
+        {
+            // Trimmed once: the finance test, the known check and the stored parameter all use the same value. A caller without finance.view gets 403 for every finance-prefixed
+            // name, known or not, and only then is the name checked, so the status code never tells that caller whether a finance metric exists.
+            metric = metric!.Trim();
+            parameters["metric"] = metric;
+            if (!mayHandleFinance && ReportTemplates.IsSensitive(request.Template, metric))
+            {
+                return Result.Failure<ReportDefinitionEntity>("FORBIDDEN", "Financial reports need finance.view as well.");
+            }
+
+            if (!await ReportMetrics.IsKnownAsync(db, metric, ct))
+            {
+                return Result.Failure<ReportDefinitionEntity>("VALIDATION_ERROR", $"metric '{ReportMetrics.Echo(metric)}' is not a known metric key.");
+            }
+        }
+
+        var sensitive = ReportTemplates.IsSensitive(request.Template, metric);
         if (sensitive && !mayHandleFinance)
         {
             return Result.Failure<ReportDefinitionEntity>("FORBIDDEN", "Financial reports need finance.view as well.");
@@ -75,11 +98,25 @@ public sealed class ReportService(ReportingDbContext db, ReportTemplates templat
 
         var entity = new ReportDefinitionEntity
         {
-            Id = $"rpt_{Guid.NewGuid():N}", Name = name, Template = request.Template, ParametersJson = JsonSerializer.Serialize(parameters), Sensitive = sensitive, CreatedBy = actor, CreatedAt = clock.GetUtcNow()
+            Id = $"rpt_{Guid.NewGuid():N}", Name = name, Template = request.Template, ParametersJson = JsonSerializer.Serialize(parameters), Sensitive = sensitive, CreatedBy = actor, CreatedAt = clock.GetUtcNow(),
+            CreatedByName = Label(actorName)
         };
         db.ReportDefinitions.Add(entity);
         await db.SaveChangesAsync(ct);
         return Result.Success(entity);
+    }
+
+    /// <summary>The label kept with a report: trimmed, at most 254 characters, null when blank.</summary>
+    private static string? Label(string? name)
+    {
+        var trimmed = name?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return null;
+        }
+
+        // Never cut a surrogate pair in half: a lone surrogate makes the database insert fail.
+        return trimmed.Length <= MaxLabel ? trimmed : trimmed[..(char.IsHighSurrogate(trimmed[MaxLabel - 1]) ? MaxLabel - 1 : MaxLabel)];
     }
 
     public async Task<IReadOnlyList<ReportDefinitionEntity>> ListAsync(bool mayHandleFinance, CancellationToken ct) =>
@@ -197,8 +234,7 @@ public sealed class ReportService(ReportingDbContext db, ReportTemplates templat
 
     private static (string FileName, string ContentType, byte[] Content) Render(ReportDefinitionEntity report, ReportWindow window, ReportData data, string format)
     {
-        var stem = new string([.. report.Name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-')]).Trim('-');
-        stem = (stem.Length == 0 ? "report" : stem) + $"-{window.From:yyyy-MM-dd}-{window.To:yyyy-MM-dd}";
+        var stem = ExportFileName.Stem(report.Name, FileStemMaxBytes) + $"-{window.From:yyyy-MM-dd}-{window.To:yyyy-MM-dd}";
         return format switch
         {
             Csv when data.Tables.Count == 1 => ($"{stem}.csv", "text/csv; charset=utf-8", TableExport.Csv(data.Tables[0])),

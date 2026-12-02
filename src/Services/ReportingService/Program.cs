@@ -31,7 +31,7 @@ builder.Services.AddDbContext<ReportingDbContext>((services, options) =>
     options.AddInterceptors(services.GetRequiredService<AuditInterceptor>());
 });
 builder.Services.AddKjAuditing("reporting", audit => audit.Audit<ReportingService.Data.Entities.AggregateRunEntity>().Audit<ReportingService.Data.Entities.MetricDefinitionEntity>()
-    .Audit<ReportingService.Data.Entities.ReportDefinitionEntity>().Audit<ReportingService.Data.Entities.ReportScheduleEntity>()
+    .Audit<ReportingService.Data.Entities.ReportDefinitionEntity>(nameof(ReportingService.Data.Entities.ReportDefinitionEntity.CreatedByName)).Audit<ReportingService.Data.Entities.ReportScheduleEntity>()
     .Audit<ReportingService.Data.Entities.ReportRecipientEntity>(nameof(ReportingService.Data.Entities.ReportRecipientEntity.EmailProtected), nameof(ReportingService.Data.Entities.ReportRecipientEntity.EmailKey))
     .Audit<ReportingService.Data.Entities.ReportDeliveryEntity>());
 builder.Services.AddSingleton(TimeProvider.System);
