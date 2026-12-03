@@ -11,6 +11,17 @@ public sealed record AuditEventView(
     long Id, DateTimeOffset At, string Service, string ActorId, string? ActorEmail, string Action, string Entity, string EntityId,
     System.Text.Json.JsonElement? Before, System.Text.Json.JsonElement? After, string? Operation, string? RequestId, string? Ip, string? UserAgent);
 
+/// <summary>
+/// An extra, optional query filter for one service's audit log (for example a way to find events by a related id). The value is trimmed,
+/// a blank one is ignored, and one longer than <paramref name="MaxLength"/> is a 400. <paramref name="Apply"/> narrows the query and must
+/// not widen it, so the filter ANDs with every built-in one.
+/// </summary>
+public sealed record AuditQueryFilter<TContext>(string Name, string Description, Func<TContext, IQueryable<AuditEvent>, string, IQueryable<AuditEvent>> Apply, int MaxLength = 200)
+    where TContext : DbContext;
+
+/// <summary>Endpoint metadata naming a service's extra audit filters, so its OpenAPI transformer can document them as query parameters.</summary>
+public sealed record AuditQueryFilterMetadata(IReadOnlyList<(string Name, string Description, int MaxLength)> Filters);
+
 public static class AuditEndpoints
 {
     public const int MaxPageSize = 100;
@@ -19,9 +30,16 @@ public static class AuditEndpoints
     /// Read-only access to a service's audit log, newest first, behind `audit.view`. There is deliberately no write, update or delete
     /// route. Paging is by cursor (the last id seen) so a deep page costs the same as the first, however large the log is.
     /// </summary>
-    public static void MapAuditLog<TContext>(this IEndpointRouteBuilder app, string route, string name) where TContext : DbContext
+    public static void MapAuditLog<TContext>(this IEndpointRouteBuilder app, string route, string name, IReadOnlyList<AuditQueryFilter<TContext>>? extraFilters = null) where TContext : DbContext
     {
-        app.MapGet(route, async (HttpContext http, TContext db, string? actor, string? entity, string? entityId, string? action, string? requestId, DateTimeOffset? from, DateTimeOffset? to, long? cursor, int? limit) =>
+        var extras = extraFilters ?? [];
+        var description = "Newest first. Filters: `actor` (id or email), `entity`, `entityId`, `action` (create/update/delete), `requestId`, `from`, `to`. Page with `cursor` = the `nextCursor` of the previous page. Requires `audit.view`; before/after hold personal data.";
+        if (extras.Count > 0)
+        {
+            description += " Also: " + string.Join(" ", extras.Select(f => $"`{f.Name}`: {f.Description}"));
+        }
+
+        var list = app.MapGet(route, async (HttpContext http, TContext db, string? actor, string? entity, string? entityId, string? action, string? requestId, DateTimeOffset? from, DateTimeOffset? to, long? cursor, int? limit) =>
         {
             var size = limit.GetValueOrDefault(50);
             if (size is < 1 or > MaxPageSize)
@@ -30,6 +48,20 @@ public static class AuditEndpoints
             }
 
             var query = db.Set<AuditEvent>().AsNoTracking().AsQueryable();
+            foreach (var extra in extras)
+            {
+                var value = http.Request.Query[extra.Name].ToString().Trim();
+                if (value.Length > extra.MaxLength)
+                {
+                    return ApiError.Create(http, StatusCodes.Status400BadRequest, "VALIDATION_ERROR", $"{extra.Name} must be at most {extra.MaxLength} characters.");
+                }
+
+                if (value.Length > 0)
+                {
+                    query = extra.Apply(db, query, value);
+                }
+            }
+
             if (!string.IsNullOrWhiteSpace(actor))
             {
                 query = query.Where(e => e.ActorId == actor || e.ActorEmail == actor);
@@ -80,9 +112,13 @@ public static class AuditEndpoints
         })
         .WithName($"List{name}AuditLog")
         .WithSummary($"Query the {name} audit log")
-        .WithDescription("Newest first. Filters: `actor` (id or email), `entity`, `entityId`, `action` (create/update/delete), `requestId`, `from`, `to`. Page with `cursor` = the `nextCursor` of the previous page. Requires `audit.view`; before/after hold personal data.")
+        .WithDescription(description)
         .WithTags("Admin — Audit log")
         .RequirePermission(Permissions.AuditView);
+        if (extras.Count > 0)
+        {
+            list.WithMetadata(new AuditQueryFilterMetadata(extras.Select(f => (f.Name, f.Description, f.MaxLength)).ToList()));
+        }
 
         app.MapGet($"{route}/{{id:long}}", async (HttpContext http, TContext db, long id) =>
         {

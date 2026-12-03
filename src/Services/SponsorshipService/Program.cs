@@ -33,6 +33,19 @@ builder.Services.AddOpenApi(options =>
             });
         }
 
+        foreach (var filter in context.Description.ActionDescriptor.EndpointMetadata.OfType<AuditQueryFilterMetadata>().SelectMany(m => m.Filters))
+        {
+            operation.Parameters ??= [];
+            operation.Parameters.Add(new Microsoft.OpenApi.OpenApiParameter
+            {
+                Name = filter.Name,
+                In = Microsoft.OpenApi.ParameterLocation.Query,
+                Required = false,
+                Description = filter.Description,
+                Schema = new Microsoft.OpenApi.OpenApiSchema { Type = Microsoft.OpenApi.JsonSchemaType.String, MaxLength = filter.MaxLength }
+            });
+        }
+
         return Task.CompletedTask;
     });
 });
@@ -144,7 +157,7 @@ app.MapDesignation();
 app.MapDonorStudents();
 app.MapStudents();
 app.MapStudentFiles();
-app.MapAuditLog<SponsorshipDbContext>($"{StudentEndpoints.Route}/audit", "Sponsorship");
+app.MapAuditLog<SponsorshipDbContext>($"{StudentEndpoints.Route}/audit", "Sponsorship", SponsorshipAuditFilters.All);
 
 app.Run();
 

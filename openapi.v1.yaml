@@ -10081,7 +10081,7 @@ paths:
       tags:
         - "Admin \u2014 Audit log"
       summary: "Query the Sponsorship audit log"
-      description: "Newest first. Filters: \u0060actor\u0060 (id or email), \u0060entity\u0060, \u0060entityId\u0060, \u0060action\u0060 (create/update/delete), \u0060requestId\u0060, \u0060from\u0060, \u0060to\u0060. Page with \u0060cursor\u0060 = the \u0060nextCursor\u0060 of the previous page. Requires \u0060audit.view\u0060; before/after hold personal data."
+      description: "Newest first. Filters: \u0060actor\u0060 (id or email), \u0060entity\u0060, \u0060entityId\u0060, \u0060action\u0060 (create/update/delete), \u0060requestId\u0060, \u0060from\u0060, \u0060to\u0060. Page with \u0060cursor\u0060 = the \u0060nextCursor\u0060 of the previous page. Requires \u0060audit.view\u0060; before/after hold personal data. Also: \u0060studentId\u0060: Everything recorded about one student (the student, their consents, photo and form changes, and every link or frozen copy for them, including updates and unlinks). A consent shows id \u0060new\u0060, so find it here. \u0060donorId\u0060: Every link and frozen copy for one donor (including updates and unlinks), plus any event whose recorded values name that donor."
       operationId: "ListSponsorshipAuditLog"
       parameters:
         -
@@ -10139,6 +10139,20 @@ paths:
               - "integer"
               - "string"
             format: "int32"
+        -
+          name: "studentId"
+          in: "query"
+          description: "Everything recorded about one student (the student, their consents, photo and form changes, and every link or frozen copy for them, including updates and unlinks). A consent shows id \u0060new\u0060, so find it here."
+          schema:
+            maxLength: 200
+            type: "string"
+        -
+          name: "donorId"
+          in: "query"
+          description: "Every link and frozen copy for one donor (including updates and unlinks), plus any event whose recorded values name that donor."
+          schema:
+            maxLength: 200
+            type: "string"
       responses:
         "200":
           description: "OK"
