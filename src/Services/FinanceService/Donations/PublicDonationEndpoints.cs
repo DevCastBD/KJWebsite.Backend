@@ -38,7 +38,7 @@ public static class PublicDonationEndpoints
             var (donation, invalid) = DonationValidator.Validate(payload, options.Value, gateways.KnownIds);
             if (donation is null)
             {
-                return ApiError.Create(context, StatusCodes.Status400BadRequest, "VALIDATION_ERROR", $"Invalid fields: {string.Join(", ", invalid)}.");
+                return ApiError.Invalid(context, invalid);
             }
 
             var now = clock.GetUtcNow();
@@ -47,7 +47,7 @@ public static class PublicDonationEndpoints
             // A donor can only designate a campaign that exists and is open to gifts today.
             if (donation.DesignationType == Designations.Campaign && !await CampaignRules.AcceptsPublicGiftAsync(db, donation.DesignationId!, today))
             {
-                return ApiError.Create(context, StatusCodes.Status400BadRequest, "VALIDATION_ERROR", "Invalid fields: designation.id.");
+                return ApiError.Invalid(context, ["designation.id"]);
             }
 
             string? donorId = null;

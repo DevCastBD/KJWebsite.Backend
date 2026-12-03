@@ -17,7 +17,6 @@ public static class StudentEndpoints
 {
     public const string Route = "/api/v1/admin/sponsorship";
     private const string Tag = "Admin: Sponsorship";
-    private static readonly string[] InvalidFieldMessages = ["This field is missing or invalid."];
     private const int DefaultLimit = 20;
     private const int MaxLimit = 100;
 
@@ -295,17 +294,7 @@ public static class StudentEndpoints
 
     internal static string Actor(HttpContext context) => context.User.FindFirst(KjClaims.Subject)?.Value ?? "unknown";
 
-    internal static IResult Invalid(HttpContext context, IEnumerable<string> fields)
-    {
-        var invalid = fields.Distinct().ToList();
-        var result = ApiError.Create(context, StatusCodes.Status400BadRequest, "VALIDATION_ERROR", $"Invalid fields: {string.Join(", ", invalid)}.");
-        if (result is IValueHttpResult { Value: Microsoft.AspNetCore.Mvc.ProblemDetails problem })
-        {
-            problem.Extensions["errors"] = invalid.ToDictionary(field => field, _ => InvalidFieldMessages);
-        }
-
-        return result;
-    }
+    internal static IResult Invalid(HttpContext context, IEnumerable<string> fields) => ApiError.Invalid(context, fields);
 
     internal static IResult NotFound(HttpContext context) => ApiError.Create(context, StatusCodes.Status404NotFound, "NOT_FOUND", "Student not found.");
 

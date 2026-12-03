@@ -193,6 +193,45 @@ public sealed class FinanceDonationTests : IDisposable
     }
 
     [Fact]
+    public async Task InvalidFieldsGetAnErrorsMapMatchingTheDetailSentence()
+    {
+        using var response = await _client.PostAsJsonAsync("/api/v1/donations", Request(amount: "0", currency: "XYZ", name: "", designation: new { type = "campaign", id = "Not A Slug" }));
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var detail = json.GetProperty("detail").GetString()!;
+        detail.Should().StartWith("Invalid fields: ").And.EndWith(".");
+        var named = detail["Invalid fields: ".Length..^1].Split(", ");
+        named.Should().Contain(["currency", "donor.name", "designation.id"]);
+        json.GetProperty("errors").EnumerateObject().Select(p => p.Name).Should().Equal(named);
+        json.GetProperty("errors").EnumerateObject().Should().OnlyContain(p => p.Value.GetRawText() == """["This field is missing or invalid."]""");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("no")]
+    public async Task AReversalWithATooShortReasonHasAReasonErrorAndTheSameDetail(string reason)
+    {
+        using var response = await AdminAsync(HttpMethod.Post, "/api/v1/admin/finance/donations/don_none/reversal", Reverser, new { reason });
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        json.GetProperty("detail").GetString().Should().Be("Invalid fields: reason (3-500 characters).");
+        json.GetProperty("errors").GetRawText().Should().Be("""{"reason":["This field is missing or invalid."]}""");
+    }
+
+    [Fact]
+    public async Task AnUnknownCampaignIsRefusedWithADesignationIdError()
+    {
+        using var response = await _client.PostAsJsonAsync("/api/v1/donations", Request(designation: new { type = "campaign", id = "no-such-campaign" }));
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        json.GetProperty("detail").GetString().Should().Be("Invalid fields: designation.id.");
+        json.GetProperty("errors").GetRawText().Should().Be("""{"designation.id":["This field is missing or invalid."]}""");
+    }
+
+    [Fact]
     public async Task ARepeatWithTheSameIdempotencyKeyCreatesNothingNew()
     {
         var body = Request("500.00");

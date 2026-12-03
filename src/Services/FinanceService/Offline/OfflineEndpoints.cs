@@ -85,14 +85,23 @@ public static class OfflineEndpoints
 
     private static string Actor(HttpContext context) => context.User.FindFirstValue(KjClaims.Subject) ?? string.Empty;
 
-    private static IResult Failure(HttpContext context, ResultError error) => ApiError.Create(context, error.Code switch
+    private static IResult Failure(HttpContext context, ResultError error)
     {
-        "SPONSORSHIP_UNAVAILABLE" => StatusCodes.Status503ServiceUnavailable,
-        "NOT_FOUND" => StatusCodes.Status404NotFound,
-        "SEPARATION_OF_DUTIES" => StatusCodes.Status403Forbidden,
-        "ALREADY_DECIDED" or "PROOF_REQUIRED" or "TOO_MANY_PROOFS" or "PERIOD_CLOSED" => StatusCodes.Status409Conflict,
-        "FILE_TOO_LARGE" => StatusCodes.Status413PayloadTooLarge,
-        "UNSUPPORTED_TYPE" => StatusCodes.Status415UnsupportedMediaType,
-        _ => StatusCodes.Status400BadRequest
-    }, error.Code, error.Message);
+        // The service names the failing fields; the errors map repeats them and the message stays the detail.
+        if (error.Code == "VALIDATION_ERROR" && error.Fields is { Count: > 0 })
+        {
+            return ApiError.Invalid(context, error.Fields, error.Message);
+        }
+
+        return ApiError.Create(context, error.Code switch
+        {
+            "SPONSORSHIP_UNAVAILABLE" => StatusCodes.Status503ServiceUnavailable,
+            "NOT_FOUND" => StatusCodes.Status404NotFound,
+            "SEPARATION_OF_DUTIES" => StatusCodes.Status403Forbidden,
+            "ALREADY_DECIDED" or "PROOF_REQUIRED" or "TOO_MANY_PROOFS" or "PERIOD_CLOSED" => StatusCodes.Status409Conflict,
+            "FILE_TOO_LARGE" => StatusCodes.Status413PayloadTooLarge,
+            "UNSUPPORTED_TYPE" => StatusCodes.Status415UnsupportedMediaType,
+            _ => StatusCodes.Status400BadRequest
+        }, error.Code, error.Message);
+    }
 }

@@ -176,6 +176,64 @@ public sealed class FinanceOfflineTests : IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
         (await DbAsync(db => db.Donations.CountAsync())).Should().Be(0);
         (await DbAsync(db => db.OfflineRecords.CountAsync())).Should().Be(0);
+
+        // The map and the sentence can never disagree.
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var named = json.GetProperty("detail").GetString()!["Invalid fields: ".Length..^1].Split(", ");
+        json.GetProperty("errors").EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(named);
+        json.GetProperty("errors").EnumerateObject().Should().OnlyContain(p => p.Value.GetRawText() == """["This field is missing or invalid."]""");
+    }
+
+    [Fact]
+    public async Task AValidationFailureNamesEachFieldInTheErrorsMapAndKeepsTheDetail()
+    {
+        using var single = await PostJsonAsync("/api/v1/admin/finance/donations", Maker, Gift(method: "barter"));
+        var one = await single.Content.ReadFromJsonAsync<JsonElement>();
+
+        single.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        one.GetProperty("detail").GetString().Should().Be("Invalid fields: method.");
+        one.GetProperty("errors").GetRawText().Should().Be("""{"method":["This field is missing or invalid."]}""");
+
+        using var several = await PostJsonAsync("/api/v1/admin/finance/donations", Maker, Gift(method: "in_kind", amount: "0.00", valuation: new { basis = "guess", itemDescription = "Laptops" }));
+        var many = await several.Content.ReadFromJsonAsync<JsonElement>();
+
+        several.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var named = many.GetProperty("detail").GetString()!["Invalid fields: ".Length..^1].Split(", ");
+        named.Should().Contain(["amount", "valuation.basis"]);
+        many.GetProperty("errors").EnumerateObject().Select(p => p.Name).Should().Equal(named);
+        many.GetProperty("errors").GetProperty("valuation.basis").GetRawText().Should().Be("""["This field is missing or invalid."]""");
+    }
+
+    [Fact]
+    public async Task ARejectionWithATooShortReasonHasAReasonErrorAndTheSameDetail()
+    {
+        var (id, _) = await RecordAsync(Gift(method: "cash"));
+
+        using var response = await PostJsonAsync($"/api/v1/admin/finance/donations/{id}/reject", Checker, new { reason = "x" });
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        json.GetProperty("detail").GetString().Should().Be("Invalid fields: reason (3-500 characters).");
+        json.GetProperty("errors").GetRawText().Should().Be("""{"reason":["This field is missing or invalid."]}""");
+    }
+
+    [Fact]
+    public async Task NonValidationFailuresHaveNoErrorsMember()
+    {
+        var (id, _) = await RecordAsync(Gift(method: "cash"));
+        (await ApproveAsync(id)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var (own, _) = await RecordAsync(Gift(method: "cash"), Both);
+
+        async Task CheckAsync(Task<HttpResponseMessage> request, HttpStatusCode expected)
+        {
+            using var response = await request;
+            response.StatusCode.Should().Be(expected);
+            (await response.Content.ReadFromJsonAsync<JsonElement>()).TryGetProperty("errors", out _).Should().BeFalse();
+        }
+
+        await CheckAsync(ApproveAsync("don_missing"), HttpStatusCode.NotFound);
+        await CheckAsync(PostJsonAsync($"/api/v1/admin/finance/donations/{id}/reject", Checker, new { reason = "Changed my mind" }), HttpStatusCode.Conflict);
+        await CheckAsync(ApproveAsync(own, Both), HttpStatusCode.Forbidden);
     }
 
     [Fact]

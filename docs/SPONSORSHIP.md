@@ -31,7 +31,7 @@ Issues #210 to #216 hold the acceptance criteria.
 ### Shared conventions
 
 - Publish this contract in `openapi.v1.yaml` and issues #209 to #216 under epic #208, including exact request/response fields, examples, permissions, success statuses and stable error codes.
-- Validation failures return `400 VALIDATION_ERROR` with a per-field `errors` map; document each stable field error code.
+- Validation failures return `400 VALIDATION_ERROR` with a per-field `errors` map; document each stable field error code. The map has the same shared shape as the Finance donation endpoints (see [OFFLINE_DONATIONS.md](OFFLINE_DONATIONS.md)), built by `ApiError.Invalid`.
 - Writes carry `Idempotency-Key`; document replay behavior and any endpoint exceptions.
 - Student and donor lists accept `limit` and `offset`, return `items`, `total`, `limit`, `offset`, and cap `limit` at 100; document defaults.
 - Student and donor GET responses and every PATCH response return `ETag`; PATCH requires `If-Match`, returning `428` when missing and `412` when stale.
