@@ -176,7 +176,8 @@ public sealed partial class OfflineDonationService(
 
         if (invalid.Count > 0)
         {
-            return Result.Failure<OfflineDonationCreated>("VALIDATION_ERROR", $"Invalid fields: {string.Join(", ", invalid)}.");
+            var fields = invalid.Distinct().ToList();
+            return Result.Failure<OfflineDonationCreated>("VALIDATION_ERROR", $"Invalid fields: {string.Join(", ", fields)}.", fields);
         }
 
         var now = clock.GetUtcNow();
@@ -324,7 +325,7 @@ public sealed partial class OfflineDonationService(
         var text = reason?.Trim();
         if (text is not { Length: >= 3 and <= 500 })
         {
-            return Result.Failure<OfflineView>("VALIDATION_ERROR", "Invalid fields: reason (3-500 characters).");
+            return Result.Failure<OfflineView>("VALIDATION_ERROR", "Invalid fields: reason (3-500 characters).", ["reason"]);
         }
 
         var record = await db.OfflineRecords.AsNoTracking().FirstOrDefaultAsync(r => r.DonationId == donationId, cancellationToken);

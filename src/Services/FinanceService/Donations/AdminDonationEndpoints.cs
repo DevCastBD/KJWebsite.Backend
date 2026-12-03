@@ -132,7 +132,7 @@ public static class AdminDonationEndpoints
             var reason = payload.Reason?.Trim();
             if (reason is not { Length: >= 3 and <= 500 })
             {
-                return ApiError.Create(context, StatusCodes.Status400BadRequest, "VALIDATION_ERROR", "Invalid fields: reason (3-500 characters).");
+                return ApiError.Invalid(context, ["reason"], "Invalid fields: reason (3-500 characters).");
             }
 
             return await ControlEndpoints.Accepted(context, await controls.RequestRefundAsync(id, reason, ControlEndpoints.Actor(context), context.RequestAborted), controls);
